@@ -1,0 +1,38 @@
+# Secrets — never commit the real key, only .env.example
+.env
+
+# Python
+venv/
+__pycache__/
+*.pyc
+
+# OS cruft
+.DS_Store
+
+# Editor config (personal, not project-shared)
+.vscode/
+
+# Data & results — regenerable from src/data.py + main.py, and large.
+# Keep the code that produces them in git, not the output itself.
+data/
+results/
+
+# Downloaded reference papers — large and often copyrighted; keep the
+# bibliography (pdfs/bib) since it's small text and needed to compile the thesis.
+pdfs/sources/
+pdfs/notes/
+pdfs/output/
+
+# LaTeX build artifacts (regenerated on every compile)
+.build/
+*.aux
+*.bbl
+*.bcf
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.run.xml
+*.toc
+*.synctex.gz

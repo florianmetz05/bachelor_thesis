@@ -1,0 +1,558 @@
+import os
+from pathlib import Path
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import matplotlib.colors as mcolors
+import matplotlib.dates as mdates
+import matplotlib.patches as mpatches
+import matplotlib.lines as mlines
+import seaborn as sns
+
+try:
+    from src.data import EXCLUDED_SERIES
+except ModuleNotFoundError:
+    import sys
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from src.data import EXCLUDED_SERIES
+
+# define color palette
+_OI_ORANGE = "#E69F00"
+_OI_SKY    = "#56B4E9"
+_OI_GREEN  = "#009E73"
+_OI_YELLOW = "#e6c800"
+_OI_BLUE   = "#0072B2"
+_OI_VERMIL = "#D55E00"
+_OI_PURPLE = "#CC79A7"
+_OI_GREY   = "#999999"
+
+_DARK = "#2b2b2b"
+_GREY = "#c8c8c8"
+
+PAL_VAR = {
+    "bond_yield":          _OI_BLUE,
+    "cpi":                 _OI_VERMIL,
+    "unemployment":        _OI_SKY,
+    "ip":                  _OI_GREEN,
+    "retail":              _OI_PURPLE,
+    "ppi":                 _OI_YELLOW,
+    "consumer_confidence": _OI_GREY,
+    "exports":             _OI_ORANGE,
+}
+
+LABEL_VAR = {
+    "bond_yield":          "Government Bond Yield 10Y",
+    "cpi":                 "CPI Inflation (YoY %)",
+    "unemployment":        "Unemployment",
+    "ip":                  "ln(Industrial Production)",
+    "retail":              "ln(Retail Sales)",
+    "ppi":                 "ln(PPI)",
+    "consumer_confidence": "Consumer Confidence",
+    "exports":             "ln(Exports)",
+}
+
+# heatmap: red = p ≤ 0.05 (reject null), blue = p > 0.05 (fail to reject).
+_CMAP_MSFE = mcolors.ListedColormap(["#E8A0A0", "#A0BCE8"])   # binary: sig / not-sig
+
+sns.set_theme(style="whitegrid", font_scale=1.05)
+
+def plot_msfe_heatmap(
+    combined: pd.DataFrame,
+    df_factor_boot: pd.DataFrame | None = None,
+    integration_orders: "dict[str, int] | None" = None,
+    n_train: int = 120,
+    save_path: str | None = None,
+) -> None:
+
+    df = combined.copy()
+    df["var_type"] = df["series"].str.split("_", n=1).str[1]
+
+    horizons         = sorted(df["horizon"].unique())
+    var_types        = _var_order(df["var_type"].unique())
+    criteria_order   = ["aic", "bic", "p4", "p12"]
+    criteria_present = [c for c in criteria_order if c in combined["criterion"].unique()]
+
+    obs_col = "median_ratio_obs"
+
+    h_min = min(horizons)
+
+    # grid layout: 4 columns, 2 rows
+    N_COLS, N_ROWS = 4, 2
+    fig, axes = plt.subplots(
+        N_ROWS, N_COLS,
+        figsize=(N_COLS * 4.0, N_ROWS * 3.8),
+        gridspec_kw={"hspace": 0.55, "wspace": 0.35},
+    )
+    axes_flat = axes.flatten()
+
+    for idx, vt in enumerate(var_types):
+        ax = axes_flat[idx]
+
+        # metadata for subplot title.
+        sub_vt = df[df["var_type"] == vt]
+        n      = sub_vt["series"].nunique()
+        nf_max = sub_vt[sub_vt["horizon"] == h_min]["n_forecasts"].max() \
+                 if "n_forecasts" in sub_vt.columns else np.nan
+        window     = int(n_train + nf_max + h_min - 1) if not np.isnan(nf_max) else None
+        window_str = f", {window} months" if window is not None else ""
+        ax.set_title(
+            f"{LABEL_VAR.get(vt, vt)}\n(n={n}{window_str})",
+            fontsize=9, pad=4,
+        )
+
+        # build ratio matrix and p-value matrix for this variable type.
+        n_crit = len(criteria_present)
+        ratio_mat = np.full((n_crit, len(horizons)), np.nan)
+        pval_mat  = np.full((n_crit, len(horizons)), np.nan)
+        annot     = np.empty((n_crit, len(horizons)), dtype=object)
+
+        boot_vt = df_factor_boot[
+            (df_factor_boot["criterion"].isin(criteria_present)) &
+            (df_factor_boot["var_type"] == vt)
+        ]
+
+        for r, crit in enumerate(criteria_present):
+            sub_vc    = sub_vt[sub_vt["criterion"] == crit]
+            boot_vc = boot_vt[boot_vt["criterion"] == crit]
+
+            for c, h in enumerate(horizons):
+                # ratio value.
+                if h in boot_vc["horizon"].values:
+                    v = boot_vc.loc[boot_vc["horizon"] == h, obs_col].values[0]
+                    p = boot_vc.loc[boot_vc["horizon"] == h, "p_value_factor"].values[0]
+                else:
+                    v = sub_vc[sub_vc["horizon"] == h]["msfe_ratio"].mean()
+                    p = np.nan
+                ratio_mat[r, c] = v
+                pval_mat[r, c]  = p
+                v_str = f"{v:.2f}" if not np.isnan(v) else "—"
+                annot[r, c] = f"{v_str}\n({p:.2f})" if not np.isnan(p) else v_str
+
+        crit_labels = list(criteria_present)
+        # binary: 0 = significant (p ≤ 0.05, red), 1 = not significant (blue).
+        color_data = np.where(pval_mat <= 0.05, 0.0, 1.0)
+        hm_extra   = dict(vmin=0.0, vmax=1.0)
+        color_df = pd.DataFrame(color_data, index=crit_labels, columns=horizons)
+
+        hm_kwargs = dict(
+            annot=annot, fmt="", cmap=_CMAP_MSFE,
+            linewidths=0.5, linecolor="white", ax=ax,
+            annot_kws={"size": 8}, cbar=False,
+            yticklabels=True, xticklabels=horizons, square=True,
+            **hm_extra,
+        )
+        sns.heatmap(color_df, **hm_kwargs)
+        ax.grid(False)
+
+        # only label axes on the edges.
+        if idx // N_COLS == N_ROWS - 1 or idx + N_COLS >= len(var_types):
+            ax.set_xlabel("Horizon (months)", fontsize=8)
+        else:
+            ax.set_xlabel("")
+        ax.set_ylabel("")
+        ax.tick_params(axis="x", labelsize=8)
+        ax.tick_params(axis="y", labelsize=8, rotation=0)
+
+    # Hide any unused cells.
+    for idx in range(len(var_types), N_COLS * N_ROWS):
+        axes_flat[idx].set_visible(False)
+
+    fig.suptitle("Bootstrap Observed Median MSFE Ratio — Direct / Iterated (bootstrap p-values)", fontsize=11, y=1.01)
+
+    if save_path is not None:
+        os.makedirs(os.path.dirname(save_path), exist_ok=True)
+        fig.savefig(save_path, dpi=150, bbox_inches="tight")
+        print(f"saved heatmap to {save_path}")
+    plt.close()
+
+
+
+def plot_forecast_vs_actual(
+    series_name: str,
+    y: "np.ndarray",
+    df_direct: pd.DataFrame,
+    df_iterated: pd.DataFrame,
+    horizon: int,
+    criterion: str = "aic",
+    integration_order: int = 1,
+    n_train: int = 120,
+    dates: "pd.DatetimeIndex | None" = None,
+    y_levels: "np.ndarray | None" = None,
+    save_path: str | None = None,
+) -> None:
+    # Rolling forecasts vs actual for one series at one horizon.
+    # If y_levels is supplied, back-transforms forecasts to levels for display only.
+
+    t_orig = df_direct["t"].values
+    t_vals = t_orig + horizon
+
+    if dates is not None:
+        x_full_diff = dates[-len(y):]
+        x_subset    = x_full_diff[t_vals]
+        offset      = len(dates) - len(y)
+    else:
+        x_full_diff = np.arange(len(y))
+        x_subset    = t_vals
+        offset      = 0
+
+    if y_levels is not None:
+        lev         = np.asarray(y_levels, dtype=float)
+        y_plot_full = lev
+        actual_plot = lev[t_vals + offset]
+        # df["forecast"] is already a proxy level (cs[t+1] + forecast_diff) from
+        # rolling_forecast, so adding lev[...] again would double-count the anchor.
+        # df["error"] is anchor-free (= actual_diff - forecast_diff), so recover the
+        # level forecast as actual_level - error.
+        fc_direct   = actual_plot - df_direct["error"].values
+        fc_iterated = actual_plot - df_iterated["error"].values
+        x_full_plot = dates if dates is not None else np.arange(len(lev))
+        var_type    = series_name.split("_", 1)[1] if "_" in series_name else series_name
+        ylabel      = LABEL_VAR.get(var_type, var_type)
+        fmt         = (plt.FuncFormatter(lambda val, _: f"{val:.1f}%")
+                       if "unemployment" in series_name
+                       else plt.FuncFormatter(lambda val, _: f"{val:.2f}"))
+    else:
+        y_plot_full = np.asarray(y, dtype=float)
+        actual_plot = df_direct["actual"].values
+        fc_direct   = df_direct["forecast"].values
+        fc_iterated = df_iterated["forecast"].values
+        x_full_plot = x_full_diff
+        ylabel      = f"{horizon}-month cumulative change (pp)"
+        fmt         = plt.FuncFormatter(lambda val, _: f"{val:+.2f}")
+
+    fig, ax = plt.subplots(figsize=(13, 5.5))
+
+    # Full series: dim in training window, full opacity in evaluation window. No legend entry.
+    split = np.searchsorted(x_full_plot, x_subset[0])
+    ax.axvspan(x_full_plot[0], x_full_plot[n_train], color="grey", alpha=0.10, zorder=0, label="Training window")
+    ax.plot(x_full_plot[:split + 1], y_plot_full[:split + 1], color=_DARK, linewidth=0.9, alpha=0.3, zorder=1)
+    ax.plot(x_full_plot[split:],     y_plot_full[split:],     color=_DARK, linewidth=0.9, alpha=1.0, zorder=1)
+
+    ax.plot(x_subset,   actual_plot,  color=_DARK,    linewidth=1.6, alpha=0.5, label="Actual",        zorder=2)
+    ax.plot(x_subset,   fc_direct,    color=_OI_BLUE, linewidth=1.6, alpha=0.5, label="Direct",        zorder=2)
+    ax.plot(x_subset,   fc_iterated,  color=_OI_VERMIL, linewidth=1.6, alpha=0.5, label="Iterated",    zorder=2)
+
+    ax.set_title(
+        f"{series_name.split('_', 1)[0].capitalize()} {LABEL_VAR.get(series_name.split('_', 1)[1], series_name.split('_', 1)[1])} | h={horizon} | {criterion.upper()}",
+        fontsize=13,
+    )
+    ax.set_xlabel("Year", fontsize=11)
+    ax.set_ylabel(ylabel, fontsize=11)
+    ax.yaxis.set_major_formatter(fmt)
+    ax.legend(fontsize=9, framealpha=0.8)
+
+    plt.tight_layout()
+    if save_path is not None:
+        os.makedirs(os.path.dirname(save_path), exist_ok=True)
+        fig.savefig(save_path, dpi=150)
+        print(f"Saved forecast plot to {save_path}")
+    plt.close()
+
+def plot_horizon_scatter(combined: pd.DataFrame, save_path: str | None = None) -> None:
+    # Rolling OOS MSFE ratios from combined_final.csv — the actual experiment results.
+    # Cross-series median per variable group per horizon, AIC lag selection only.
+
+    df = combined.copy()
+    df = df[df["criterion"] == "aic"]
+    df["var_type"] = df["series"].str.split("_", n=1).str[1]
+    agg = (
+        df.groupby(["var_type", "horizon"])["msfe_ratio"]
+        .median()
+        .reset_index()
+    )
+
+    agg["Variable"] = agg["var_type"].map(lambda x: LABEL_VAR.get(x, x))
+    present_types = agg["var_type"].unique()
+
+    fig, ax = plt.subplots(figsize=(10, 5))
+
+    for vt in _var_order(present_types):
+        label = LABEL_VAR.get(vt, vt)
+        sub   = agg[agg["var_type"] == vt]
+        color = PAL_VAR.get(vt, _OI_GREY)
+        # Faint connecting line: horizons are discrete, the line is only a visual guide.
+        ax.plot(
+            sub["horizon"], sub["msfe_ratio"],
+            color=color, marker=None, linewidth=1.8, alpha=0.3, label=label,
+        )
+        # Dots mark the actual (discrete) horizons where data exists.
+        ax.scatter(
+            sub["horizon"], sub["msfe_ratio"],
+            color=color, s=28, alpha=0.8, zorder=3,
+        )
+
+    # Mean of per-group medians across all variable groups per horizon
+    avg = agg.groupby("horizon")["msfe_ratio"].mean().reset_index()
+    ax.plot(
+        avg["horizon"], avg["msfe_ratio"],
+        color="black", marker=None, linewidth=1.8, alpha=0.3, label="Mean of group medians",
+    )
+    ax.scatter(
+        avg["horizon"], avg["msfe_ratio"],
+        color="black", s=28, alpha=0.8, zorder=3,
+    )
+
+    ax.axhline(1.0, linestyle="--", color=_DARK, linewidth=1, label="Direct = Iterated")
+    ax.set_title("Rolling POOS Median MSFE Ratio by Variable Group — AIC Lag Selection", fontsize=11)
+    ax.set_xlabel("Horizon (months)", fontsize=11)
+   #ax.set_ylabel("MSFE Ratio (Direct / Iterated)", fontsize=11)
+    ax.set_xticks(sorted(agg["horizon"].unique()))
+    ax.grid(False)
+    # Legend outside on the right so up to 8 group lines stay unobscured.
+    ax.legend(fontsize=9, framealpha=0.8, loc="center left", bbox_to_anchor=(1.01, 0.5))
+
+    plt.tight_layout()
+    if save_path is not None:
+        os.makedirs(os.path.dirname(save_path), exist_ok=True)
+        fig.savefig(save_path, dpi=150, bbox_inches="tight")
+        print(f"Saved scatter plot to {save_path}")
+    plt.close()
+
+def plot_individual_ratios(combined: pd.DataFrame, save_path: str | None = None) -> None:
+    # Per-series MSFE ratio heatmap: country × horizon, AIC only.
+    # Diverging colormap centred at 1.0: red > 1 (iterated wins), blue < 1 (direct wins).
+
+    df = combined[combined["criterion"] == "aic"].copy()
+    df["var_type"] = df["series"].str.split("_", n=1).str[1]
+    df["country"]  = df["series"].str.split("_", n=1).str[0].str.capitalize()
+    df["label"]    = df["country"] + " — " + df["var_type"].map(lambda x: LABEL_VAR.get(x, x))
+
+    horizons = sorted(df["horizon"].unique())
+    pivot = df.pivot(index="label", columns="horizon", values="msfe_ratio")
+    pivot = pivot[horizons]
+    # sort by var_type then country
+    order = df.drop_duplicates("label").sort_values(["var_type","label"]).set_index("label").index
+    pivot = pivot.loc[[l for l in order if l in pivot.index]]
+
+    vmax = max(abs(pivot.values[~np.isnan(pivot.values)] - 1).max(), 0.01)
+    cmap = sns.diverging_palette(220, 20, as_cmap=True)   # blue=direct wins, red=iterated wins
+
+    fig_h = max(8, len(pivot) * 0.28)
+    fig, ax = plt.subplots(figsize=(7, fig_h))
+
+    sns.heatmap(
+        pivot, ax=ax, cmap=cmap, center=1.0,
+        vmin=1 - vmax, vmax=1 + vmax,
+        annot=True, fmt=".3f", annot_kws={"size": 7},
+        linewidths=0.4, linecolor="#dddddd",
+        cbar_kws={"label": "MSFE Ratio (Direct / Iterated)", "shrink": 0.5},
+    )
+    ax.set_xlabel("Horizon (months)", fontsize=11)
+    ax.set_ylabel("")
+    ax.set_title("MSFE Ratio per Series and Horizon — AIC Lag Selection\n"
+                 "(blue < 1: direct wins, red > 1: iterated wins)", fontsize=11)
+    ax.tick_params(axis="y", labelsize=8)
+
+    plt.tight_layout()
+    if save_path is not None:
+        os.makedirs(os.path.dirname(save_path), exist_ok=True)
+        fig.savefig(save_path, dpi=150, bbox_inches="tight")
+        print(f"Saved individual ratio heatmap to {save_path}")
+    plt.close()
+
+
+def plot_data_ranges(
+    data_dir: str | Path = "data",
+    save_path: str | None = None,
+) -> None:
+    # 8-panel horizontal bar chart showing data availability per country,
+    # one panel per variable group.  Each group uses its Okabe-Ito colour.
+    # Grey bars = excluded from analysis.  Dashed red lines = analysis window.
+
+    data_dir   = Path(data_dir)
+    CUTOFF     = pd.Timestamp("2026-06-01")
+    WINDOW_END = pd.Timestamp("2019-12-01")
+
+    VARIABLE_GROUPS = [
+        ("unemployment",        "Unemployment Rate"),
+        ("cpi",                 "CPI Inflation (YoY %)"),
+        ("bond_yield",          "Government Bond Yield 10Y"),
+        ("ip",                  "ln(Industrial Production)"),
+        ("retail",              "ln(Retail Sales)"),
+        ("ppi",                 "ln(PPI)"),
+        ("consumer_confidence", "Consumer Confidence"),
+        ("exports",             "ln(Exports)"),
+    ]
+
+    # Series with no FRED data that should still appear as labelled placeholders.
+    NO_DATA_PLACEHOLDERS: dict[str, list[str]] = {
+        "exports": ["latvia_exports", "lithuania_exports"],
+        "ppi":     ["latvia_ppi",     "lithuania_ppi"],
+    }
+
+    def _load_ranges(suffix: str) -> pd.DataFrame:
+        records = []
+        found   = set()
+        for f in sorted(data_dir.glob(f"*_{suffix}.csv")):
+            name    = f.stem
+            country = name.replace(f"_{suffix}", "").replace("_", " ").title()
+            df = pd.read_csv(f, parse_dates=["observation_date"])
+            records.append({
+                "country":  country,
+                "name":     name,
+                "start":    df["observation_date"].min(),
+                "end":      min(df["observation_date"].max(), CUTOFF),
+                "excluded": name in EXCLUDED_SERIES,
+            })
+            found.add(name)
+        # Add label-only placeholders for series not available on FRED.
+        for name in NO_DATA_PLACEHOLDERS.get(suffix, []):
+            if name not in found:
+                country = name.replace(f"_{suffix}", "").replace("_", " ").title()
+                records.append({
+                    "country":  country,
+                    "name":     name,
+                    "start":    pd.NaT,
+                    "end":      pd.NaT,
+                    "excluded": True,
+                })
+        if not records:
+            return pd.DataFrame(columns=["country", "name", "start", "end", "excluded"])
+        return pd.DataFrame(records).sort_values("country", ascending=False)
+
+    fig, axes = plt.subplots(2, 4, figsize=(28, 10))
+    axes = axes.flatten()
+
+    for ax, (suffix, label) in zip(axes, VARIABLE_GROUPS):
+        color = PAL_VAR.get(suffix, _OI_GREY)
+        df    = _load_ranges(suffix)
+
+        for _, row in df.iterrows():
+            if pd.isna(row["start"]):
+                # No data on FRED — draw invisible bar so label appears on y-axis.
+                ax.barh(row["country"], left=pd.Timestamp("1950-01-01"),
+                        width=pd.Timedelta(0), height=0.6, alpha=0)
+                continue
+            c = "#cccccc" if row["excluded"] else color
+            a = 0.45     if row["excluded"] else 0.9
+            ax.barh(row["country"], left=row["start"],
+                    width=row["end"] - row["start"],
+                    height=0.6, color=c, alpha=a)
+
+        included = df[~df["excluded"]]
+        if not included.empty:
+            window_start = included["start"].max()
+            ax.axvspan(window_start,
+                       window_start + pd.DateOffset(months=120),
+                       color="grey", alpha=0.15, zorder=0)
+            ax.axvline(window_start, color="#e63946", linewidth=1.2,
+                       linestyle="--", zorder=5)
+        ax.axvline(WINDOW_END, color="#e63946", linewidth=1.2,
+                   linestyle="--", zorder=5)
+
+        ax.set_title(label, fontsize=12, fontweight="bold")
+        ax.set_xlim(pd.Timestamp("1950-01-01"), pd.Timestamp("2026-01-01"))
+        ax.xaxis.set_major_locator(mdates.YearLocator(10))
+        ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
+        ax.tick_params(axis="x", labelsize=8)
+        ax.tick_params(axis="y", labelsize=8)
+
+    included_patch  = mpatches.Patch(color=_OI_BLUE, alpha=0.9, label="Included in analysis")
+    excluded_patch  = mpatches.Patch(color="#cccccc", alpha=0.5, label="Excluded from analysis")
+    window_line     = mlines.Line2D([], [], color="#e63946", linewidth=1.2,
+                                    linestyle="--", label="Analysis window (start / end)")
+    training_patch  = mpatches.Patch(color="grey", alpha=0.15, label="Training window (120 months)")
+    fig.legend(
+        handles=[included_patch, excluded_patch, window_line, training_patch],
+        loc="lower center", ncol=4, fontsize=10, bbox_to_anchor=(0.5, -0.01),
+    )
+    fig.suptitle("Data Availability by Country and Variable Group",
+                 fontsize=14, fontweight="bold")
+    plt.tight_layout()
+
+    if save_path is not None:
+        os.makedirs(os.path.dirname(save_path), exist_ok=True)
+        fig.savefig(save_path, dpi=150, bbox_inches="tight")
+        print(f"Saved data ranges plot to {save_path}")
+    plt.close()
+
+
+# ── internal helper ───────────────────────────────────────────────────────────
+_VAR_ORDER_LIST = [
+    "bond_yield", "cpi", "unemployment", "ip",
+    "retail", "ppi", "consumer_confidence", "exports",
+]
+
+def _var_order(var_types) -> list[str]:
+    # Return var_types sorted by the canonical PAL_VAR order.
+    present = set(var_types)
+    return [v for v in _VAR_ORDER_LIST if v in present]
+
+
+def plot_lag_criterion_bars(combined: pd.DataFrame, save_path: str | None = None) -> None:
+    """Bar chart of the mean of per-group medians for each lag selection criterion."""
+    df = combined.copy()
+    df["var_type"] = df["series"].str.split("_", n=1).str[1]
+    agg = (
+        df.groupby(["var_type", "criterion", "horizon"])["msfe_ratio"]
+        .median()
+        .reset_index()
+    )
+    means = agg.groupby("criterion")["msfe_ratio"].mean()
+    criteria = ["aic", "bic", "p4", "p12"]
+    labels   = ["AIC", "BIC", "p = 4", "p = 12"]
+    values   = [means[c] for c in criteria]
+
+    fig, ax = plt.subplots(figsize=(6, 4))
+    bars = ax.bar(labels, values, color="#A0BCE8", width=0.5)
+    ax.axhline(1.0, linestyle="--", color=_DARK, linewidth=1, label="Direct = Iterated")
+    ax.set_ylabel("Mean of Median MSFE Ratios", fontsize=11)
+    ax.set_ylim(0.98, 1.04)
+    ax.grid(False)
+    for bar, val in zip(bars, values):
+        ax.text(bar.get_x() + bar.get_width() / 2, val + 0.001, f"{val:.4f}",
+                ha="center", va="bottom", fontsize=9)
+    plt.tight_layout()
+    if save_path is not None:
+        os.makedirs(os.path.dirname(save_path), exist_ok=True)
+        fig.savefig(save_path, dpi=150, bbox_inches="tight")
+        print(f"Saved lag criterion bar chart to {save_path}")
+    plt.close()
+
+
+# ── Standalone figure regeneration ────────────────────────────────────────────
+# `python src/plots.py` redraws every figure from the saved results tables.
+# Run main.py to recompute underlying forecasts/bootstrap results.
+if __name__ == "__main__":
+    PROCESSED_DIR = "data"
+
+    combined       = pd.read_csv("results/tables/combined_final.csv")
+    df_factor_boot = pd.read_csv("results/tables/factor_boot_pvalues.csv")
+
+    plot_msfe_heatmap(
+        combined, df_factor_boot=df_factor_boot,
+        save_path="results/plots/msfe_heatmap.png",
+    )
+    plot_horizon_scatter(combined, save_path="results/plots/msfe_horizon_scatter.png")
+    plot_individual_ratios(combined, save_path="results/plots/msfe_individual_ratios.png")
+    plot_lag_criterion_bars(combined, save_path="results/plots/msfe_lag_criterion_bars.png")
+    plot_data_ranges(PROCESSED_DIR, save_path="results/plots/data_ranges.png")
+
+    # Forecast vs actual — change these to regenerate any series/horizon/criterion.
+    import joblib
+    SERIES    = "germany_cpi"
+    HORIZON   = 24
+    CRITERION = "aic"
+
+    raw_forecasts = joblib.load("results/cache/raw_forecasts.joblib")
+    raw           = joblib.load("results/cache/raw_series.joblib")
+    group_windows = joblib.load("results/cache/group_windows.joblib")
+    series_dict   = joblib.load("results/cache/series_dict.joblib")
+
+    var_type       = SERIES.split("_", 1)[1]
+    g_start, g_end = group_windows[var_type]
+    df_direct, df_iterated = raw_forecasts[CRITERION][SERIES][HORIZON]
+    integration_order = joblib.load("results/cache/integration_order.joblib")
+    plot_forecast_vs_actual(
+        series_name       = SERIES,
+        y                 = series_dict[SERIES],
+        df_direct         = df_direct,
+        df_iterated       = df_iterated,
+        horizon           = HORIZON,
+        criterion         = CRITERION,
+        integration_order = integration_order[SERIES],
+        n_train           = 120,
+        dates             = raw[SERIES].loc[g_start:g_end].index,
+        y_levels          = raw[SERIES].loc[g_start:g_end].values,
+        save_path         = f"results/plots/forecast_vs_actual_{SERIES}_h{HORIZON}.png",
+    )

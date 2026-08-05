@@ -1,0 +1,1 @@
+stationary series of the variable, eg. german unemployment

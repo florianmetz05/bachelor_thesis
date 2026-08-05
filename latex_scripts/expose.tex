@@ -1,0 +1,358 @@
+\documentclass[12pt,a4paper]{article}
+
+% ── Packages ──────────────────────────────────────────────────────────────────
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{setspace}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage[style=authoryear,natbib=true,backend=biber,maxnames=99]{biblatex}
+\addbibresource{../pdfs/bib/references.bib}
+\usepackage{hyperref}
+
+\setstretch{1.2}   % line spacing 1.2 (as required)
+
+% ── Title info ────────────────────────────────────────────────────────────────
+\title{%
+  \vspace{2cm}
+  \LARGE Comparing Direct and Iterated Autoregressive Forecasts for European Macroeconomic Time Series
+  \large Expos\'e\\[4em]
+}
+\author{%
+  Florian Metz\\[1em]
+  Matriculation number: \textit{01/1371875}\\[1em]
+  Supervisor: Prof.\ Dr.\ Ralf Br\"uggemann\\[0.5em]
+  Department of Economics, University of Konstanz\\[4em]
+}
+\date{July 7, 2026}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\begin{document}
+
+% ── Title page (does not count toward 5 pages) ────────────────────────────────
+\maketitle
+\thispagestyle{empty}
+\newpage
+
+% ── Table of contents (does not count toward 5 pages) ────────────────────────
+\thispagestyle{empty}
+\tableofcontents
+\newpage
+
+% Page numbering starts here
+\setcounter{page}{1}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Introduction and Motivation}
+% ══════════════════════════════════════════════════════════════════════════════
+
+Forecasts of macroeconomic variables such as unemployment, inflation, and
+interest rates are required several periods ahead: central banks set policy on
+projected inflation, commercial banks price loans against expected interest
+rates, and firms plan production against expected demand. In each case the
+relevant object is a multi-step forecast, that is, a forecast of a variable $h$
+periods into the future rather than one period ahead.
+
+With a linear autoregressive OLS model there are two ways to
+construct such a forecast. The \emph{iterated} forecast estimates a
+one-step-ahead autoregression once and iterates it forward $h$ times,
+substituting earlier forecasts for the unknown future values on the right-hand
+side. The \emph{direct} forecast estimates a separate model for each horizon, in
+which the $h$-step-ahead value is regressed directly on currently observed data.
+Which is more accurate has to be answered empirically
+\parencite[pp.~500--501]{MarcellinoStockWatson2006}.
+
+The benchmark empirical study is \textcite{MarcellinoStockWatson2006}, hereafter
+MSW, who compare iterated and direct autoregressive forecasts on 170 U.S.
+monthly macroeconomic series from 1959--2002. They find that iterated forecasts
+typically attain lower mean squared forecast errors than direct forecasts, that
+the advantage is largest when the lag order is chosen by the Akaike Information
+Criterion, and that the relative performance of the iterated forecast improves
+with the horizon.
+
+The conditions under which this ordering can reverse were characterised by
+\textcite{ChevillonHendry2005}, who show analytically and in Monte Carlo
+experiments that direct estimation improves accuracy only when the one-step model
+is both misspecified and estimated on non-stationary data. Otherwise iterated 
+forecasts are not dominated. MSW's
+pro-iteration result is consistent with this, serving as the stable, well-specified case.
+
+The evidence to date is drawn almost entirely from U.S. data, and whether the same
+ordering holds in other economies has not been examined systematically. This paper
+applies the MSW design to a panel of monthly series for up to 17 European Union
+countries.
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Theory and Methods}
+\label{sec:theory}
+% ══════════════════════════════════════════════════════════════════════════════
+
+% ── 2.1  AR(p) models and stationarity ───────────────────────────────────────
+\subsection{Autoregressive Models and Stationarity}
+
+The autoregressive
+model of order $p$, denoted AR($p$), captures serial correlation by regressing the
+series on its $p$ most recent values:
+\begin{equation}
+  y_t = \beta_0 + \beta_1 y_{t-1} + \cdots + \beta_p y_{t-p} + \varepsilon_t .
+  \label{eq:arp}
+\end{equation}
+If the lag order is large enough so that the residual $\varepsilon_t$ is serially
+uncorrelated, the model is correctly specified and ordinary least squares (OLS)
+is asymptotically efficient \parencite[p.~658]{StockWatson2020}.
+
+Estimation of \eqref{eq:arp} requires stationarity: mean, variance,
+and autocovariances are time-invariant. Following MSW, such a series
+is transformed to approximate stationarity by differencing. Let $X_t$ denote the
+target series. If $X_t$ becomes stationary after $d$
+differences it is integrated of order $d$, written $X_t \sim I(d)$, and the
+transformed series used for estimation is $y_t = \Delta^d X_t$ with $d \in
+\{0,1,2\}$ \parencite[pp.~659--660]{StockWatson2020}. The order is 
+determined from the data: each country--variable series is tested individually
+with the Augmented Dickey--Fuller test, and differenced up to two times, 
+so that the unit-root null is rejected at the 5\% level. As in MSW,
+series that are strictly positive in levels are first transformed to logarithms.
+
+
+% ── 2.2  Iterated and direct forecasting ─────────────────────────────────────
+\subsection{Iterated and Direct Forecasting}
+
+The objective is to forecast the level $X_{t+h}$ using information available at
+time $t$, where the model is estimated on the stationary transform, denoted $y_t =
+\Delta^d X_t$.
+
+\paragraph{Iterated forecast.}
+A single one-step AR($p$) model \eqref{eq:arp} is estimated by OLS, and the
+$h$-step forecast of $y$ is obtained by iterating it forward,
+\begin{equation}
+  \widehat{y}^{\,I}_{t+h \mid t}
+  = \widehat{\beta}_0
+  + \sum_{i=1}^{p} \widehat{\beta}_i \, \widehat{y}^{\,I}_{t+h-i \mid t},
+  \qquad \widehat{y}_{j \mid t} = y_j \text{ for } j \le t .
+  \label{eq:iter}
+\end{equation}
+The forecast of the level is recovered by accumulating the one-step forecasts
+according to the order of integration: $\widehat{X}^{\,I}_{t+h \mid t} =
+\widehat{y}^{\,I}_{t+h \mid t}$ for $I(0)$, $X_t + \sum_{i=1}^{h}
+\widehat{y}^{\,I}_{t+i \mid t}$ for $I(1)$, and $X_t + h\,\Delta X_t +
+\sum_{i=1}^{h}\sum_{j=1}^{i} \widehat{y}^{\,I}_{t+j \mid t}$ for $I(2)$.
+
+\paragraph{Direct forecast.}
+For each horizon $h$ a separate model is estimated, in which the $h$-step-ahead
+transformed value is regressed on a constant and the $p$ most recent values,
+\begin{equation}
+  y^{h}_{t+h} = \beta + \sum_{i=1}^{p} \rho_i \, y_{t+1-i} + \varepsilon_{t+h},
+  \label{eq:direct}
+\end{equation}
+where the dependent variable $y^{h}_{t+h}$ is itself defined by the order of
+integration: it is $X_{t+h}$ for $I(0)$, the cumulative change $X_{t+h}-X_t$ for
+$I(1)$, and $X_{t+h}-X_t-h\,\Delta X_t$ for $I(2)$. The level forecast adds back
+$X_t$ for $I(1)$ and $X_t + h\,\Delta X_t$ for $I(2)$.
+
+\paragraph{Lag selection.}
+Following MSW, four lag specifications are used: two fixed orders, $p=4$ and
+$p=12$, and two data-dependent orders chosen by minimising the Akaike
+Information Criterion, $\mathrm{AIC}(p) = \log(\widehat{\sigma}^2) + 2(p+1)/T$,
+or the Bayes Information Criterion, $\mathrm{BIC}(p) = \log(\widehat{\sigma}^2) +
+(p+1)\log(T)/T$, where $\widehat{\sigma}^2$ is the residual variance.
+
+% ── 2.3  Bias–variance tradeoff ──────────────────────────────────────────────
+\subsection{Bias--Variance Tradeoff}
+
+The relative accuracy of the two methods reflects a trade-off between bias and
+estimation variance. The iterated forecast estimates only the one-step model and is
+therefore asymptotically efficient under correct specification; its weakness is bias,
+since a misspecified one-step model is compounded at each of the $h$ iterations.
+The direct forecast has the opposite profile: estimating the horizon-specific
+relationship in a single regression, it does not compound a one-step error and is
+more robust to misspecification, but the $h$-step regression \eqref{eq:direct} has
+overlapping dependent variables across adjacent origins, so its errors are serially
+correlated and it is not asymptotically efficient
+\parencite[pp.~657--658]{StockWatson2020}. Which effect dominates in a given sample is therefore an empirical matter
+\parencite[pp.~500--501]{MarcellinoStockWatson2006}.
+
+The direct model's inefficiency can be reduced by estimating the horizon-specific
+regressions jointly. \textcite{PesaranPickTimmermann2011} do exactly this: they
+exploit the correlation of the direct forecast errors through seemingly unrelated
+regression estimation and sharpen lag selection with a finite-sample-corrected
+Akaike criterion, which together narrow the direct strategy's disadvantage.
+Crucially, they apply this improved direct method to the same 170 U.S. series
+used by MSW, re-running the comparison on MSW's own data. Even with these
+refinements, the iterated forecast remains at least as accurate as the direct
+forecast for most variables, so the pro-iteration conclusion of MSW is left
+intact.
+
+% ── 2.4  Evaluation and hypothesis testing ───────────────────────────────────
+\subsection{Evaluation and Hypothesis Testing}
+
+\paragraph{Pseudo-out-of-sample evaluation.}
+Both methods are evaluated in a pseudo-out-of-sample (recursive) design, as in
+MSW. The model is estimated on an initial training window of $120$ observations 
+and forecasts the value $h$ periods ahead using only data
+available at the origin; the window is then expanded by one observation, the
+model is re-estimated (with the lag order re-selected where it is data-dependent),
+and a new forecast is made, repeating to the end of the sample. This produces
+forecast errors $e_{t+h} = X_{t+h} - \widehat{X}_{t+h \mid t}$, summarised for
+each series, method, and horizon by the sample mean squared forecast error
+$\mathrm{MSFE} = \frac{1}{T_2 - T_1 + 1} \sum_{t=T_1}^{T_2} e_{t+h}^2$.
+
+\paragraph{Relative accuracy.}
+Direct and iterated forecasts are compared through the ratio $\mathcal{R} =
+\mathrm{MSFE}_{\text{direct}} / \mathrm{MSFE}_{\text{iterated}}$, so that
+$\mathcal{R} < 1$ indicates that the direct forecast is the more accurate and
+$\mathcal{R} > 1$ that the iterated forecast is. To summarise performance, the
+median ratio $\widetilde{\mathcal{R}}_h = \operatorname{median}(\mathcal{R}^i)$
+is taken across the countries within a variable group at each horizon.
+
+\paragraph{Significance.}
+A median ratio below one might reflect a genuine advantage of the direct method
+or merely sampling variation. The natural single-series test of equal predictive
+accuracy, that of \textcite{DieboldMariano1995}, is not appropriate here: the
+statistic is computed across series, and series within a variable group move
+together because they respond to common shocks, so treating them as independent
+would overstate the precision of the median and make the test unreliable
+\parencite[pp.~505--506]{MarcellinoStockWatson2006}. MSW therefore use a
+factor-model bootstrap. Under the null that the iterated AR($p^*$) is correctly
+specified, the one-step residuals of all series are decomposed into a common and
+an idiosyncratic component by a principal-components factor model, pseudo-samples
+that preserve the cross-series co-movement are generated, the whole evaluation is
+repeated on each, and the bootstrap distribution of the cross-series median ratio
+is obtained. The bootstrap $p$-value is the fraction of bootstrap medians below
+the observed median ratio.
+
+The implementation follows this logic but departs from MSW in three respects.
+First, because the present
+panel mixes variables measured on very different scales and dynamics, a single
+pooled factor model following MSW is inappropriate; the bootstrap is therefore run separately
+within each variable group and for each lag criterion. Second, MSW draw pseudo-samples
+parametrically from the estimated
+loadings and error variances, whereas the implementation resamples the estimated
+factor scores and idiosyncratic residuals: in each replication the factor scores
+are reshuffled with a single shared time index, so the common component is
+permuted identically across all series and the co-movement is preserved, while
+the idiosyncratic residuals are reshuffled independently across series. The
+reconstructed residuals are then fed through each series' null AR($p^*$) dynamics
+to generate the pseudo-data.\footnote{For the fixed-lag specifications ($p=4$,
+$p=12$) the null is correctly specified by construction, since the forecasts use
+the same order that generates the data. For the AIC and BIC specifications the
+null order $p^*$ is selected once on the full sample, whereas the forecasts
+re-select the order within each rolling window; iterated is therefore correctly
+specified only up to this selection noise, not exactly in every window.} Third,
+the number of factors is set to 4. The null hypothesis, the test statistic, 
+and the definition of the $p$-value are unchanged.
+
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Data}
+\label{sec:data}
+% ══════════════════════════════════════════════════════════════════════════════
+
+All data are monthly series from the Federal Reserve Economic Data (FRED)
+database. The panel
+covers eight macroeconomic variables for up to 17 European Union countries: the
+harmonised unemployment rate, consumer-price inflation, the ten-year government
+bond yield, industrial production, retail trade, the producer price index, a
+consumer-confidence indicator, and exports.
+The factor model requires a balanced panel per variable, this is why some series
+were excluded due to their short history.
+All 109 series
+are truncated at December 2019 so that the pandemic period does not distort the
+comparison.
+
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Preliminary Results}
+\label{sec:results}
+% ══════════════════════════════════════════════════════════════════════════════
+
+The considered lags were AIC, BIC,
+$p=4$, $p=12$, with horizons $h = 3, 6, 12, 24$ months.
+
+The central finding is that the two methods perform very similarly. Of the 128
+cross-series median MSFE ratios (eight variable groups $\times$ four criteria
+$\times$ four horizons), 72\% lie between 0.98 and 1.02, so for most series,
+horizons, and lag orders neither method has a material advantage. Across all 1{,}744 comparisons the
+iterated forecast is the more accurate in roughly 61\% of cases, with an overall
+median ratio of 1.009, indicating a slight edge of the iterated forecast. This
+tendency is consistent through all lag orders and horizons.
+
+
+These results indicate that for the European panel the iterated AR($p^*$) is
+approximately correctly specified for the majority of series, so that its
+efficiency advantage dominates and the direct forecast secures no systematic
+improvement, consistent with the central conclusion of
+\textcite{MarcellinoStockWatson2006} for U.S. data. The median ratios are
+displayed by variable group, horizon and lag order in the
+appendix.
+
+\section{Outlook}
+\label{sec:outlook}
+
+The main extension planned for the bachelor thesis will be the comparison of 
+forecast accuracy in 
+multivariate models, namely vector autoregressions (VARs).
+
+Following the second half of the MSW design, each target series is forecast
+using its own lags together with the lags of a second macroeconomic variable,
+and the direct and iterated strategies are compared across a large set of such
+pairs. To keep the exercise
+tractable and comparable to the univariate results, the pairs can be drawn by
+variable type, combining a real-activity series with a price or a
+financial series, so that the comparison spans the same eight variable groups
+already used here. This lets the thesis ask whether adding a second predictor
+changes the direct-versus-iterated ordering, and in particular whether the
+near-parity found in the univariate case survives once cross-variable
+information is introduced, or whether the added estimation variance favours
+one model over the other.
+
+
+Beyond the move to VARs, the thesis will provide a fuller treatment of the
+literature, a more detailed analysis of the heterogeneity in performance across
+variables and countries, and additional robustness checks, including a comparison
+of the expanding-window scheme with a fixed rolling window.
+
+\newpage
+
+% ══════════════════════════════════════════════════════════════════════════════
+% References (do not count toward 5 pages)
+\printbibliography
+% ══════════════════════════════════════════════════════════════════════════════
+
+% ── Appendix (does not count toward 5 pages) ─────────────────────────────────
+\newpage
+\appendix
+\section{Appendix}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=1\textwidth]{../results/plots/msfe_heatmap.png}
+  \caption{Median MSFE ratio $\widetilde{\mathcal{R}}_h$ of the direct relative
+  to the iterated forecast. Each panel is a variable group; within a panel the
+  rows are the four lag specifications (AIC, BIC, $p=4$, $p=12$) and the columns
+  the four horizons ($h = 3, 6, 12, 24$ months). Values above one indicate that
+  the iterated forecast is the more accurate. Shaded cells mark rejections of the
+  null that the iterated model is correctly specified at the 5\% level under the
+  factor-model bootstrap.}
+  \label{fig:heatmap}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.7\textwidth]{../results/plots/msfe_lag_criterion_bars.png}
+  \caption{Mean of the per-group median MSFE ratios of the direct relative to the
+  iterated forecast, one bar per lag selection criterion (AIC, BIC, $p=4$,
+  $p=12$), averaged across variable groups and horizons.}
+  \label{fig:lag_criterion_bars}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=1\textwidth]{../results/plots/msfe_horizon_scatter.png}
+  \caption{Rolling pseudo-out-of-sample median MSFE ratio of the direct relative
+  to the iterated forecast, by variable group, under AIC lag selection. Dots mark
+  the discrete horizons ($h = 3, 6, 12, 24$ months) at which the ratio is
+  evaluated.}
+  \label{fig:horizon_scatter}
+\end{figure}
+
+\end{document}

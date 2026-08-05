@@ -1,6 +1,6 @@
 05
 
-setup the github (also for hetzner)
+setup the github (also for hetzner) — local git done 2026-08-05, still need: create GitHub account/repo, push
 ~~fix trim_for_ic_ gap~~ done 2026-08-05 — univariate results on disk are now stale, must be regenerated
 
 05-09 

@@ -33,7 +33,7 @@ This vault holds companion notes for the bachelor thesis in `../` (direct vs. it
 - ~~Univariate `_trim_for_ic` gap~~ — resolved 2026-08-05, see the session log below and [[statsmodels comparison]].
 - Direct VAR validation: resolved as far as it can be, see [[h=1 identity check]]; the residual gap goes in the thesis limitations.
 
-**Not code, but worth noting:** the project is not under version control (no `.git`), and `FRED_API_KEY` is hardcoded in `src/data.py` — relevant if the code goes in an appendix or a public repo.
+**Not code, but worth noting:** local git initialised 2026-08-05 (first commit `7809535`); not yet pushed to GitHub. `data/`, `results/`, `venv/`, and downloaded PDFs are `.gitignore`d — regenerate rather than expect them in the repo. `FRED_API_KEY` moved from hardcoded to `.env` (see `.env.example`) in the same session.
 
 **Stub notes** (intentional, not missing content): [[ADF test]], [[MSFE ratio]], [[horizon]], [[lag order]], [[median MSFE ratio]], [[rolling_forecast]]. Filling these in (mirroring [[build_lagged_matrix]] and [[make_stationary]] as templates) is an open task.
 

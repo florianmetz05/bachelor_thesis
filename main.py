@@ -1,4 +1,5 @@
 import os
+import time
 import joblib
 import numpy as np
 import pandas as pd
@@ -13,6 +14,8 @@ from src.plots import (
     plot_msfe_heatmap, plot_forecast_vs_actual, plot_horizon_scatter,
     plot_data_ranges,
 )
+
+_RUN_START = time.perf_counter()  # reported at the very end of the script
 
 # ── Parameters ────────────────────────────────────────────────────────────────
 PROCESSED_DIR    = "data"
@@ -285,3 +288,10 @@ if RUN_VAR:
     # that safe.
 else:
     print("\nRUN_VAR = False — skipping the bivariate VAR section.")
+
+
+# ── Total runtime ─────────────────────────────────────────────────────────────
+_elapsed = time.perf_counter() - _RUN_START
+_h, _rem = divmod(_elapsed, 3600)
+_m, _s   = divmod(_rem, 60)
+print(f"\n{'=' * 78}\nTotal runtime: {int(_h)}h {int(_m)}m {_s:.1f}s ({_elapsed:.1f}s)\n{'=' * 78}")

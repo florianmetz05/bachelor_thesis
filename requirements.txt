@@ -6,7 +6,7 @@ pandas==2.2.2
 statsmodels==0.14.2      # adfuller (ADF test)
 
 # Machine learning utilities
-scikit-learn==1.5.1      # PCA, LinearRegression
+scikit-learn==1.5.1      # PCA (factor bootstrap). OLS is np.linalg.lstsq — see src/models.py
 
 # Parallelisation
 joblib==1.4.2            # Parallel, delayed

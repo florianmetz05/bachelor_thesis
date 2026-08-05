@@ -1,6 +1,47 @@
 import numpy as np
 import pandas as pd
-from sklearn.linear_model import LinearRegression
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# OLS helpers
+# ─────────────────────────────────────────────────────────────────────────────
+# These replace sklearn's LinearRegression(fit_intercept=False), which is what
+# the models used until 2026-08-05. The maths is unchanged — sklearn solves the
+# same unregularised least-squares problem via LAPACK's gelsd, which is exactly
+# what np.linalg.lstsq calls — but sklearn adds per-call input validation and
+# object construction that dominates the runtime on designs this small (a few
+# hundred rows, at most ~25 columns). _select_lags fits max_lag_search+1
+# candidate models at EVERY rolling origin, so that overhead is paid tens of
+# thousands of times per series; going direct removes it.
+#
+# An intercept column is already built into X by build_lagged_matrix /
+# build_lagged_matrix_multi, hence fit_intercept=False on the sklearn side and
+# no special handling here.
+
+
+class _OLS:
+    # Minimal stand-in for a fitted LinearRegression. Only `.coef_` and
+    # `.predict()` are ever used (here and in evaluation.py), so only those exist.
+    __slots__ = ("coef_",)
+
+    def __init__(self, coef: np.ndarray):
+        self.coef_ = coef
+
+    def predict(self, X: np.ndarray) -> np.ndarray:
+        return X @ self.coef_
+
+
+def _ols_fit(X: np.ndarray, y: np.ndarray) -> _OLS:
+    # Least-squares fit returning an object with the sklearn-compatible surface.
+    coef, _, _, _ = np.linalg.lstsq(X, y, rcond=None)
+    return _OLS(coef)
+
+
+def _ols_residuals(X: np.ndarray, y: np.ndarray) -> np.ndarray:
+    # Hot path for the lag-selection criteria: residuals only, no wrapper object,
+    # since _aic never needs the coefficients themselves.
+    coef, _, _, _ = np.linalg.lstsq(X, y, rcond=None)
+    return y - X @ coef
 
 
 def build_lagged_matrix(y: np.ndarray, p: int) -> tuple[np.ndarray, np.ndarray]:
@@ -63,7 +104,7 @@ class ARForecaster:
         self.max_lag_search = max_lag_search
         self.lag_criterion = lag_criterion          # "aic" or "bic"
         self.fitted_lags_: int | None = None
-        self.model_: LinearRegression | None = None
+        self.model_: _OLS | None = None
         self.coef_: np.ndarray | None = None
         self.intercept_: float | None = None
 
@@ -199,8 +240,7 @@ class DirectForecaster(ARForecaster):
         X_fit = X[:n_rows]
         y_fit = self._build_target(y, p, n_rows)
 
-        model = LinearRegression(fit_intercept=False).fit(X_fit, y_fit)
-        residuals = y_fit - model.predict(X_fit)
+        residuals = _ols_residuals(X_fit, y_fit)
         sigma2 = np.mean(residuals ** 2)
 
         if sigma2 <= 0:
@@ -225,7 +265,7 @@ class DirectForecaster(ARForecaster):
         X_fit = X[:n_rows]
         y_fit = self._build_target(y, p, n_rows)
 
-        self.model_ = LinearRegression(fit_intercept=False).fit(X_fit, y_fit)
+        self.model_ = _ols_fit(X_fit, y_fit)
         # coef_ = [β_0, ρ_1, ..., ρ_p] — intercept is coef_[0], lag coefficients are coef_[1:]
         self.coef_ = self.model_.coef_[1:]
         self.intercept_ = float(self.model_.coef_[0])
@@ -263,8 +303,7 @@ class IteratedForecaster(ARForecaster):
         if n_rows <= p + 1:
             return np.inf
 
-        model = LinearRegression(fit_intercept=False).fit(X, y_out)
-        residuals = y_out - model.predict(X)
+        residuals = _ols_residuals(X, y_out)
         sigma2 = np.mean(residuals ** 2)
 
         if sigma2 <= 0:
@@ -285,7 +324,7 @@ class IteratedForecaster(ARForecaster):
             raise ValueError(f"Not enough observations: need at least p+1={p+1}, got {T}.")
 
         X, y_out = build_lagged_matrix(y, p)
-        self.model_ = LinearRegression(fit_intercept=False).fit(X, y_out)
+        self.model_ = _ols_fit(X, y_out)
         # coef_ = [β_0, φ_1, ..., φ_p] — intercept is coef_[0], lag coefficients are coef_[1:]
         self.coef_ = self.model_.coef_[1:]
         self.intercept_ = float(self.model_.coef_[0])
@@ -360,7 +399,7 @@ class VARForecaster:
         self.lag_criterion = lag_criterion          # "aic" or "bic"
         self.fitted_lags_: int | None = None
         self.n_vars_: int | None = None
-        self.model_: LinearRegression | None = None      # DirectVARForecaster only
+        self.model_: _OLS | None = None                  # DirectVARForecaster only
         self.Phi_: list[np.ndarray] | None = None        # IteratedVARForecaster only, p matrices N x N
         self.coef_: np.ndarray | None = None
         self.intercept_: np.ndarray | float | None = None
@@ -486,8 +525,7 @@ class DirectVARForecaster(VARForecaster):
         X_fit = X[:n_rows]
         y_fit = self._build_target(Y[:, self.target_index], p, n_rows)
 
-        model = LinearRegression(fit_intercept=False).fit(X_fit, y_fit)
-        residuals = y_fit - model.predict(X_fit)
+        residuals = _ols_residuals(X_fit, y_fit)
         sigma2 = np.mean(residuals ** 2)
 
         if sigma2 <= 0:
@@ -512,7 +550,7 @@ class DirectVARForecaster(VARForecaster):
         X_fit = X[:n_rows]
         y_fit = self._build_target(Y[:, self.target_index], p, n_rows)
 
-        self.model_ = LinearRegression(fit_intercept=False).fit(X_fit, y_fit)
+        self.model_ = _ols_fit(X_fit, y_fit)
         # coef_ = [β_0, then p blocks of N lag coefficients, most-recent-first]
         self.coef_ = self.model_.coef_[1:]
         self.intercept_ = float(self.model_.coef_[0])

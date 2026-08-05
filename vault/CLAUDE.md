@@ -39,6 +39,15 @@ This vault holds companion notes for the bachelor thesis in `../` (direct vs. it
 
 ## Session log
 
+### 2026-08-05 (later still) — OLS backend swapped to `np.linalg.lstsq`
+
+Runtime optimisation, no methodological change. `sklearn.linear_model.LinearRegression(fit_intercept=False)` replaced throughout [[models.py]] by `_ols_fit` / `_ols_residuals` wrapping `np.linalg.lstsq`. Same LAPACK routine (gelsd), same solution — sklearn's per-call input validation was simply overhead on designs this small, paid 13× per rolling origin by `_select_lags`.
+
+- **Verified bit-for-bit identical**: `scripts/capture_model_snapshot.py` (new) captures forecasts, errors, fitted coefficients and selected lag orders across 192 AR/VAR configurations on real data; before-vs-after diff gives max abs difference **0.000e+00** and **0 changes across 22080 lag-selection decisions**. It has a `--diff` mode, so reuse it before/after any future refactor.
+- **Measured speedup** (sandbox hardware, ratios transfer): AR ~4.5×, VAR ~2× (the iterated VAR already called `lstsq` directly, so it had less to gain).
+- Revised runtime estimate for the final run on Florian's M3, scaling from the measured 35 h univariate/N_BOOT=100 run: univariate ≈ 8 h, VAR ≈ 26 h at N_BOOT=100 — roughly 34 h total, down from ~85 h.
+- sklearn is still required for PCA in the [[factor bootstrap]]; only the regression backend changed.
+
 ### 2026-08-05 (later) — VAR wired into `main.py`, git/GitHub set up
 
 - **VAR pipeline in `main.py`.** `RUN_UNIVARIATE` / `RUN_VAR` toggles, `N_PAIRS` + `PAIR_SEED` next to `N_BOOT`. Random pairs only (Phillips pairs deliberately excluded — [[MSW]]'s design is a stratified random subsample with no economically-motivated subset; `scripts/var_german_phillips.py` keeps that cut separate). Writes `msfe_all_pairs_{criterion}.csv`, `combined_final_var.csv`, `factor_boot_pvalues_var.csv`, plus joblib caches. Details in [[main.py]]. Smoke-tested end-to-end at N_PAIRS=4/N_BOOT=3: ran clean, row counts exact (pairs × 2 targets × horizons × 4 criteria).

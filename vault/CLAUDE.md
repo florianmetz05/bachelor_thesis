@@ -22,7 +22,7 @@ This vault holds companion notes for the bachelor thesis in `../` (direct vs. it
 - `pairs.py` — [[phillips_pairs]], `random_pairs()`, `align_pair()`, `build_pair_panels()`.
 - `plots.py` — 6 figures (`plot_msfe_heatmap`, `plot_forecast_vs_actual`, `plot_horizon_scatter`, `plot_individual_ratios`, `plot_data_ranges`, `plot_lag_criterion_bars`).
 
-**The VAR path is NOT yet in `main.py`.** `main.py` imports only `run_comparison_multi` and `bootstrap_factor_msfe` — the bivariate results exist only via one-off scripts (`scripts/var_german_phillips.py`). Wiring `run_comparison_var_multi` + `bootstrap_factor_msfe_var` into the pipeline is the open blocker before the final run.
+**The VAR path is now in `main.py`** (wired 2026-08-05, was the open blocker). `RUN_UNIVARIATE` / `RUN_VAR` toggles run either half independently; `N_PAIRS` and `PAIR_SEED` sit next to `N_BOOT` as the knobs for the expensive run. Random pairs only — see [[main.py]] and [[cross-category rule]]. Still missing: VAR-specific plotting functions (deferred until after the run; the joblib caches make that safe).
 
 **Results on disk.** `results/tables/` has the univariate MSFE tables (all four criteria), `factor_boot_pvalues.csv`, `combined_final.csv`, the FVA tables, and the two VAR check outputs. `results/bootstrap/` holds cached `.joblib` runs per variable group × criterion. `results/plots/` has 10 PNGs. All of this is from N_BOOT=100 — the final run will supersede it.
 
@@ -38,6 +38,13 @@ This vault holds companion notes for the bachelor thesis in `../` (direct vs. it
 **Stub notes** (intentional, not missing content): [[ADF test]], [[MSFE ratio]], [[horizon]], [[lag order]], [[median MSFE ratio]], [[rolling_forecast]]. Filling these in (mirroring [[build_lagged_matrix]] and [[make_stationary]] as templates) is an open task.
 
 ## Session log
+
+### 2026-08-05 (later) — VAR wired into `main.py`, git/GitHub set up
+
+- **VAR pipeline in `main.py`.** `RUN_UNIVARIATE` / `RUN_VAR` toggles, `N_PAIRS` + `PAIR_SEED` next to `N_BOOT`. Random pairs only (Phillips pairs deliberately excluded — [[MSW]]'s design is a stratified random subsample with no economically-motivated subset; `scripts/var_german_phillips.py` keeps that cut separate). Writes `msfe_all_pairs_{criterion}.csv`, `combined_final_var.csv`, `factor_boot_pvalues_var.csv`, plus joblib caches. Details in [[main.py]]. Smoke-tested end-to-end at N_PAIRS=4/N_BOOT=3: ran clean, row counts exact (pairs × 2 targets × horizons × 4 criteria).
+- **Open methodological point:** the VAR bootstrap puts all pairs in one PCA, because the [[cross-category rule]] means every pair spans two variable types and there is no type to group on. This departs from the univariate bootstrap's per-variable-type split and should be stated explicitly in the thesis methodology.
+- **Lag-order note written up** — [[lag order]] was an empty stub, now covers the AR-vs-VAR penalty scaling (1 → N → N² parameters per added lag) and a direct comparison against MSW §2.1.3/§2.2 as read from the source PDF. Notable: MSW never specify whether the IC sample size is held fixed across candidate p, so the `trim_for_ic` convention fills a gap in the *paper*, not just in the code.
+- **Version control.** Local git initialised and pushed to a private GitHub repo (`florianmetz05/bachelor_thesis`). `FRED_API_KEY` moved out of `src/data.py` *and* `scripts/fred_tools.py` (it was duplicated) into `.env` via python-dotenv; `.env.example` is the tracked template. `data/`, `results/`, `venv/`, `pdfs/sources|notes|output`, and LaTeX build artifacts are git-ignored.
 
 ### 2026-08-05 — univariate `_trim_for_ic` gap closed + three latent bugs
 

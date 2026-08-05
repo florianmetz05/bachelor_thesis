@@ -198,6 +198,7 @@
   },
   "active": "a03d09c241d47b06",
   "lastOpenFiles": [
+    "cross-category rule.md",
     "h=1 identity check.md",
     "roadmap.md",
     "IteratedVARProcess.md",
@@ -222,7 +223,6 @@
     "plots.py.md",
     "evaluation.py.md",
     "rolling_forecast.md",
-    "IteratedForecaster.md",
-    "n_train.md"
+    "IteratedForecaster.md"
   ]
 }

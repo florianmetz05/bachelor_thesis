@@ -308,7 +308,17 @@ def _one_bootstrap_factor(
         int_order_i     = all_integration_orders[i]
         e_boot_i        = E_boot[:, i]         # T one-step bootstrap residuals
 
-        y_star = _simulate_ar(y_i[:p_i], coef_i, intercept_i, e_boot_i)
+        # Drop the p_i seed observations. _simulate_ar writes bootstrap residual
+        # row k at array index k + p_i, and p_i is fitted per series, so without
+        # this slice the same common shock row lands at a DIFFERENT calendar
+        # position in each country (up to 11 months apart when p ranges 1..12).
+        # That smears the contemporaneous cross-section the shared factor
+        # reshuffle just built, destroying the co-movement the factor bootstrap
+        # exists to preserve. After the slice, position k is driven by shock row
+        # k in every series. Side benefits: all series now have equal length
+        # (min_len), so no country contributes more rolling origins than another,
+        # and the evaluated series contains no real observations at all.
+        y_star = _simulate_ar(y_i[:p_i], coef_i, intercept_i, e_boot_i)[p_i:]
 
         for h in horizons:
             df_d = DirectForecaster(horizon=h, integration_order=int_order_i, max_lag_search=max_lag_search, lag_criterion=lag_criterion, fixed_lags=fixed_lags).rolling_forecast(y_star, n_train)
@@ -520,7 +530,12 @@ def _one_bootstrap_factor_var(
         d_k          = all_integration_orders[k]        # (d_i, d_j)
         e_boot_k     = E_boot[:, 2 * k : 2 * k + 2]     # T x 2
 
-        Y_star = _simulate_var(Y_k[:p_k, :], Phi_k, intercept_k, e_boot_k)
+        # Drop the p_k seed rows — same alignment fix as in the univariate
+        # bootstrap above. Within a pair both columns share p_k, so the pair's
+        # own contemporaneous correlation was never affected; it is the ACROSS-
+        # pair co-movement (the point of the shared factor reshuffle) that is
+        # misaligned when pairs have different lag orders.
+        Y_star = _simulate_var(Y_k[:p_k, :], Phi_k, intercept_k, e_boot_k)[p_k:]
 
         for target_index in (0, 1):
             d_target = d_k[target_index]

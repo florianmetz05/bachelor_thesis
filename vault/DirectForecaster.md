@@ -9,3 +9,5 @@ what happens:
 output: forecast of the target [[differenced time series]] value at t+h (still in difference/cumulative-sum space; [[rolling_forecast]] adds the level anchor back for I(1)/I(2))
 
 Contrast with [[IteratedForecaster]]: same [[build_lagged_matrix]] input format and same lag-selection logic, but here the regression target is horizon-specific from the start, instead of chaining a one-step model forward.
+
+Worked numeric example: [[iterated vs direct toy example]]

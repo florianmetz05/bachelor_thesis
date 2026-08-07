@@ -1,4 +1,5 @@
 import os
+import glob
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -7,7 +8,19 @@ import matplotlib.colors as mcolors
 import matplotlib.dates as mdates
 import matplotlib.patches as mpatches
 import matplotlib.lines as mlines
+import matplotlib.font_manager as fm
 import seaborn as sns
+
+# LM Roman's small-text optical size (8pt design): thicker strokes than a
+# scaled-down 10pt face, matching how LaTeX itself sets footnote-sized text.
+def _find_font(*filenames: str) -> str | None:
+    for fname in filenames:
+        hits = glob.glob(f"/usr/share/texmf/**/{fname}", recursive=True)
+        if hits:
+            return hits[0]
+    return None
+
+_LM_ROMAN_8_BOLD = _find_font("lmroman8-bold.otf")
 
 try:
     from src.data import EXCLUDED_SERIES
@@ -76,94 +89,107 @@ def plot_msfe_heatmap(
 
     h_min = min(horizons)
 
-    # grid layout: 4 columns, 2 rows
-    N_COLS, N_ROWS = 4, 2
-    fig, axes = plt.subplots(
-        N_ROWS, N_COLS,
-        figsize=(N_COLS * 4.0, N_ROWS * 3.8),
-        gridspec_kw={"hspace": 0.55, "wspace": 0.35},
-    )
-    axes_flat = axes.flatten()
+    fp_tick = fm.FontProperties(fname=_LM_ROMAN_8_BOLD, size=9) if _LM_ROMAN_8_BOLD else None
 
-    for idx, vt in enumerate(var_types):
-        ax = axes_flat[idx]
+    _rc = {"font.family": "serif", "font.serif": ["Latin Modern Roman"],
+           "font.weight": "bold", "axes.titleweight": "bold",
+           "axes.labelweight": "bold", "mathtext.fontset": "cm"}
 
-        # metadata for subplot title.
-        sub_vt = df[df["var_type"] == vt]
-        n      = sub_vt["series"].nunique()
-        nf_max = sub_vt[sub_vt["horizon"] == h_min]["n_forecasts"].max() \
-                 if "n_forecasts" in sub_vt.columns else np.nan
-        window     = int(n_train + nf_max + h_min - 1) if not np.isnan(nf_max) else None
-        window_str = f", {window} months" if window is not None else ""
-        ax.set_title(
-            f"{LABEL_VAR.get(vt, vt)}\n(n={n}{window_str})",
-            fontsize=9, pad=4,
+    with plt.rc_context(_rc):
+        # grid layout: 4 columns, 2 rows
+        N_COLS, N_ROWS = 4, 2
+        fig, axes = plt.subplots(
+            N_ROWS, N_COLS,
+            figsize=(N_COLS * 4.0, N_ROWS * 3.8),
+            gridspec_kw={"hspace": 0.3, "wspace": 0.15},
         )
+        axes_flat = axes.flatten()
 
-        # build ratio matrix and p-value matrix for this variable type.
-        n_crit = len(criteria_present)
-        ratio_mat = np.full((n_crit, len(horizons)), np.nan)
-        pval_mat  = np.full((n_crit, len(horizons)), np.nan)
-        annot     = np.empty((n_crit, len(horizons)), dtype=object)
+        for idx, vt in enumerate(var_types):
+            ax = axes_flat[idx]
 
-        boot_vt = df_factor_boot[
-            (df_factor_boot["criterion"].isin(criteria_present)) &
-            (df_factor_boot["var_type"] == vt)
-        ]
+            # metadata for subplot title.
+            sub_vt = df[df["var_type"] == vt]
+            n      = sub_vt["series"].nunique()
+            nf_max = sub_vt[sub_vt["horizon"] == h_min]["n_forecasts"].max() \
+                     if "n_forecasts" in sub_vt.columns else np.nan
+            window     = int(n_train + nf_max + h_min - 1) if not np.isnan(nf_max) else None
+            window_str = f", {window} months" if window is not None else ""
+            ax.set_title(
+                f"{LABEL_VAR.get(vt, vt)}\n(n={n}{window_str})",
+                fontsize=9, pad=4,
+            )
 
-        for r, crit in enumerate(criteria_present):
-            sub_vc    = sub_vt[sub_vt["criterion"] == crit]
-            boot_vc = boot_vt[boot_vt["criterion"] == crit]
+            # build ratio matrix and p-value matrix for this variable type.
+            n_crit = len(criteria_present)
+            ratio_mat = np.full((n_crit, len(horizons)), np.nan)
+            pval_mat  = np.full((n_crit, len(horizons)), np.nan)
+            annot     = np.empty((n_crit, len(horizons)), dtype=object)
 
-            for c, h in enumerate(horizons):
-                # ratio value.
-                if h in boot_vc["horizon"].values:
-                    v = boot_vc.loc[boot_vc["horizon"] == h, obs_col].values[0]
-                    p = boot_vc.loc[boot_vc["horizon"] == h, "p_value_factor"].values[0]
-                else:
-                    v = sub_vc[sub_vc["horizon"] == h]["msfe_ratio"].mean()
-                    p = np.nan
-                ratio_mat[r, c] = v
-                pval_mat[r, c]  = p
-                v_str = f"{v:.2f}" if not np.isnan(v) else "—"
-                annot[r, c] = f"{v_str}\n({p:.2f})" if not np.isnan(p) else v_str
+            boot_vt = df_factor_boot[
+                (df_factor_boot["criterion"].isin(criteria_present)) &
+                (df_factor_boot["var_type"] == vt)
+            ]
 
-        crit_labels = list(criteria_present)
-        # binary: 0 = significant (p ≤ 0.05, red), 1 = not significant (blue).
-        color_data = np.where(pval_mat <= 0.05, 0.0, 1.0)
-        hm_extra   = dict(vmin=0.0, vmax=1.0)
-        color_df = pd.DataFrame(color_data, index=crit_labels, columns=horizons)
+            for r, crit in enumerate(criteria_present):
+                sub_vc    = sub_vt[sub_vt["criterion"] == crit]
+                boot_vc = boot_vt[boot_vt["criterion"] == crit]
 
-        hm_kwargs = dict(
-            annot=annot, fmt="", cmap=_CMAP_MSFE,
-            linewidths=0.5, linecolor="white", ax=ax,
-            annot_kws={"size": 8}, cbar=False,
-            yticklabels=True, xticklabels=horizons, square=True,
-            **hm_extra,
-        )
-        sns.heatmap(color_df, **hm_kwargs)
-        ax.grid(False)
+                for c, h in enumerate(horizons):
+                    # ratio value.
+                    if h in boot_vc["horizon"].values:
+                        v = boot_vc.loc[boot_vc["horizon"] == h, obs_col].values[0]
+                        p = boot_vc.loc[boot_vc["horizon"] == h, "p_value_factor"].values[0]
+                    else:
+                        v = sub_vc[sub_vc["horizon"] == h]["msfe_ratio"].mean()
+                        p = np.nan
+                    ratio_mat[r, c] = v
+                    pval_mat[r, c]  = p
+                    # Render values in LaTeX's math font (mathtext, 'cm' fontset).
+                    v_str = f"${v:.2f}$" if not np.isnan(v) else "$-$"
+                    annot[r, c] = f"{v_str}\n$({p:.2f})$" if not np.isnan(p) else v_str
 
-        # only label axes on the edges.
-        if idx // N_COLS == N_ROWS - 1 or idx + N_COLS >= len(var_types):
-            ax.set_xlabel("Horizon (months)", fontsize=8)
-        else:
-            ax.set_xlabel("")
-        ax.set_ylabel("")
-        ax.tick_params(axis="x", labelsize=8)
-        ax.tick_params(axis="y", labelsize=8, rotation=0)
+            crit_display = {"aic": "AIC", "bic": "BIC", "p4": "AR(4)", "p12": "AR(12)"}
+            crit_labels = [crit_display.get(c, c) for c in criteria_present]
+            # binary: 0 = significant (p ≤ 0.05, red), 1 = not significant (blue).
+            color_data = np.where(pval_mat <= 0.05, 0.0, 1.0)
+            hm_extra   = dict(vmin=0.0, vmax=1.0)
+            color_df = pd.DataFrame(color_data, index=crit_labels, columns=horizons)
 
-    # Hide any unused cells.
-    for idx in range(len(var_types), N_COLS * N_ROWS):
-        axes_flat[idx].set_visible(False)
+            show_ylabels = idx % N_COLS == 0
+            hm_kwargs = dict(
+                annot=annot, fmt="", cmap=_CMAP_MSFE,
+                linewidths=0.5, linecolor="white", ax=ax,
+                annot_kws={"size": 12}, cbar=False,
+                yticklabels=show_ylabels, xticklabels=horizons, square=True,
+                **hm_extra,
+            )
+            sns.heatmap(color_df, **hm_kwargs)
+            ax.grid(False)
 
-    fig.suptitle("Bootstrap Observed Median MSFE Ratio — Direct / Iterated (bootstrap p-values)", fontsize=11, y=1.01)
+            # only label axes on the edges.
+            if idx // N_COLS == N_ROWS - 1 or idx + N_COLS >= len(var_types):
+                ax.set_xlabel("Horizon", fontsize=9)
+            else:
+                ax.set_xlabel("")
+            ax.set_ylabel("")
+            ax.tick_params(axis="x", labelsize=9)
+            ax.tick_params(axis="y", labelsize=9, rotation=0)
+            if fp_tick is not None:
+                for lbl in ax.get_xticklabels():
+                    lbl.set_fontproperties(fp_tick)
+                for lbl in ax.get_yticklabels():
+                    lbl.set_fontproperties(fp_tick)
 
-    if save_path is not None:
-        os.makedirs(os.path.dirname(save_path), exist_ok=True)
-        fig.savefig(save_path, dpi=150, bbox_inches="tight")
-        print(f"saved heatmap to {save_path}")
-    plt.close()
+        # Hide any unused cells.
+        for idx in range(len(var_types), N_COLS * N_ROWS):
+            axes_flat[idx].set_visible(False)
+
+        if save_path is not None:
+            os.makedirs(os.path.dirname(save_path), exist_ok=True)
+            fig.savefig(save_path, dpi=150, bbox_inches="tight")
+            print(f"saved heatmap to {save_path}")
+        plt.close()
 
 
 
@@ -410,61 +436,73 @@ def plot_data_ranges(
             return pd.DataFrame(columns=["country", "name", "start", "end", "excluded"])
         return pd.DataFrame(records).sort_values("country", ascending=False)
 
-    fig, axes = plt.subplots(2, 4, figsize=(28, 10))
-    axes = axes.flatten()
+    _rc = {"font.family": "serif", "font.serif": ["Latin Modern Roman"],
+           "font.weight": "bold", "axes.titleweight": "bold",
+           "axes.labelweight": "bold"}
+    fp_x   = fm.FontProperties(fname=_LM_ROMAN_8_BOLD, size=11) if _LM_ROMAN_8_BOLD else None
+    fp_y   = fm.FontProperties(fname=_LM_ROMAN_8_BOLD, size=13) if _LM_ROMAN_8_BOLD else None
+    fp_leg = fm.FontProperties(fname=_LM_ROMAN_8_BOLD, size=14) if _LM_ROMAN_8_BOLD else None
 
-    for ax, (suffix, label) in zip(axes, VARIABLE_GROUPS):
-        color = PAL_VAR.get(suffix, _OI_GREY)
-        df    = _load_ranges(suffix)
+    with plt.rc_context(_rc):
+        fig, axes = plt.subplots(4, 2, figsize=(21.8, 20))
+        axes = axes.flatten()
 
-        for _, row in df.iterrows():
-            if pd.isna(row["start"]):
-                # No data on FRED — draw invisible bar so label appears on y-axis.
-                ax.barh(row["country"], left=pd.Timestamp("1950-01-01"),
-                        width=pd.Timedelta(0), height=0.6, alpha=0)
-                continue
-            c = "#cccccc" if row["excluded"] else color
-            a = 0.45     if row["excluded"] else 0.9
-            ax.barh(row["country"], left=row["start"],
-                    width=row["end"] - row["start"],
-                    height=0.6, color=c, alpha=a)
+        for ax, (suffix, label) in zip(axes, VARIABLE_GROUPS):
+            color = PAL_VAR.get(suffix, _OI_GREY)
+            df    = _load_ranges(suffix)
 
-        included = df[~df["excluded"]]
-        if not included.empty:
-            window_start = included["start"].max()
-            ax.axvspan(window_start,
-                       window_start + pd.DateOffset(months=120),
-                       color="grey", alpha=0.15, zorder=0)
-            ax.axvline(window_start, color="#e63946", linewidth=1.2,
+            for _, row in df.iterrows():
+                if pd.isna(row["start"]):
+                    # No data on FRED — draw invisible bar so label appears on y-axis.
+                    ax.barh(row["country"], left=pd.Timestamp("1950-01-01"),
+                            width=pd.Timedelta(0), height=0.6, alpha=0)
+                    continue
+                c = "#cccccc" if row["excluded"] else color
+                a = 0.45     if row["excluded"] else 0.9
+                ax.barh(row["country"], left=row["start"],
+                        width=row["end"] - row["start"],
+                        height=0.6, color=c, alpha=a)
+
+            included = df[~df["excluded"]]
+            if not included.empty:
+                window_start = included["start"].max()
+                ax.axvspan(window_start,
+                           window_start + pd.DateOffset(months=120),
+                           color="grey", alpha=0.15, zorder=0)
+                ax.axvline(window_start, color="#e63946", linewidth=1.2,
+                           linestyle="--", zorder=5)
+            ax.axvline(WINDOW_END, color="#e63946", linewidth=1.2,
                        linestyle="--", zorder=5)
-        ax.axvline(WINDOW_END, color="#e63946", linewidth=1.2,
-                   linestyle="--", zorder=5)
 
-        ax.set_title(label, fontsize=12, fontweight="bold")
-        ax.set_xlim(pd.Timestamp("1950-01-01"), pd.Timestamp("2026-01-01"))
-        ax.xaxis.set_major_locator(mdates.YearLocator(10))
-        ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
-        ax.tick_params(axis="x", labelsize=8)
-        ax.tick_params(axis="y", labelsize=8)
+            ax.set_title(label, fontsize=17)
+            ax.set_xlim(pd.Timestamp("1950-01-01"), pd.Timestamp("2026-01-01"))
+            ax.xaxis.set_major_locator(mdates.YearLocator(10))
+            ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
+            ax.tick_params(axis="x", labelsize=11)
+            ax.tick_params(axis="y", labelsize=13)
+            if fp_x is not None:
+                for lbl in ax.get_xticklabels():
+                    lbl.set_fontproperties(fp_x)
+                for lbl in ax.get_yticklabels():
+                    lbl.set_fontproperties(fp_y)
 
-    included_patch  = mpatches.Patch(color=_OI_BLUE, alpha=0.9, label="Included in analysis")
-    excluded_patch  = mpatches.Patch(color="#cccccc", alpha=0.5, label="Excluded from analysis")
-    window_line     = mlines.Line2D([], [], color="#e63946", linewidth=1.2,
-                                    linestyle="--", label="Analysis window (start / end)")
-    training_patch  = mpatches.Patch(color="grey", alpha=0.15, label="Training window (120 months)")
-    fig.legend(
-        handles=[included_patch, excluded_patch, window_line, training_patch],
-        loc="lower center", ncol=4, fontsize=10, bbox_to_anchor=(0.5, -0.01),
-    )
-    fig.suptitle("Data Availability by Country and Variable Group",
-                 fontsize=14, fontweight="bold")
-    plt.tight_layout()
+        included_patch  = mpatches.Patch(color=_OI_BLUE, alpha=0.9, label="Included in analysis")
+        excluded_patch  = mpatches.Patch(color="#cccccc", alpha=0.5, label="Excluded from analysis")
+        window_line     = mlines.Line2D([], [], color="#e63946", linewidth=1.2,
+                                        linestyle="--", label="Analysis window (start / end)")
+        training_patch  = mpatches.Patch(color="grey", alpha=0.15, label="Training window (120 months)")
+        fig.legend(
+            handles=[included_patch, excluded_patch, window_line, training_patch],
+            loc="lower center", ncol=4, bbox_to_anchor=(0.5, -0.04),
+            prop=fp_leg if fp_leg is not None else {"size": 14},
+        )
+        plt.tight_layout(rect=[0, 0.03, 1, 1])
 
-    if save_path is not None:
-        os.makedirs(os.path.dirname(save_path), exist_ok=True)
-        fig.savefig(save_path, dpi=150, bbox_inches="tight")
-        print(f"Saved data ranges plot to {save_path}")
-    plt.close()
+        if save_path is not None:
+            os.makedirs(os.path.dirname(save_path), exist_ok=True)
+            fig.savefig(save_path, dpi=300, bbox_inches="tight")
+            print(f"Saved data ranges plot to {save_path}")
+        plt.close()
 
 
 # ── internal helper ───────────────────────────────────────────────────────────

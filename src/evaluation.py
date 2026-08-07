@@ -6,7 +6,7 @@ from tqdm import tqdm
 from sklearn.decomposition import PCA
 
 from src.models import (
-    build_lagged_matrix, build_lagged_matrix_multi,
+    build_lagged_matrix,
     DirectForecaster, IteratedForecaster,
     DirectVARForecaster, IteratedVARForecaster,
 )
@@ -242,14 +242,26 @@ def _fit_factor_model(
     n_factors: int = 3,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     # Decompose the T×N residual matrix into factors and idiosyncratic parts.
-    # PCA on E gives K factors F (T×K) and loadings Λ (N×K).
-    # Idiosyncratic residuals U = E − F @ Λ.T capture series-specific noise.
+    # PCA on the STANDARDISED E gives K factors F (T×K) and loadings Λ (N×K);
+    # standardising means the decomposition targets the residual CORRELATION
+    # matrix rather than the covariance matrix, so a single high-variance
+    # country cannot dominate the leading components purely through its scale.
+    # This is the textbook treatment for factor models estimated by principal
+    # components.
+    #
+    # Λ is rescaled back by the column standard deviations so that F @ Λ.T — and
+    # hence U and the reconstructed bootstrap residuals in _one_bootstrap_factor —
+    # live in the residuals' ORIGINAL units, which is what _simulate_ar expects.
+    # Idiosyncratic residuals U = E − F @ Λ.T capture series-specific noise, and
+    # because U is defined residually, E = F @ Λ.T + U still holds exactly.
     # Callers pass n_factors (main.py uses min(4, group_size - 1)); it is clamped
     # here to what PCA can actually extract, since n_components > min(T, N) raises.
     n_factors = max(1, min(n_factors, E.shape[0], E.shape[1]))
+    sigma = E.std(axis=0, ddof=1)      # N,  (per-country residual scale)
+    sigma = np.where(sigma > 0, sigma, 1.0)   # guard against a degenerate column
     pca = PCA(n_components=n_factors)
-    F = pca.fit_transform(E)           # T × K  (factor scores, already scaled)
-    Lambda = pca.components_.T         # N × K  (loadings)
+    F = pca.fit_transform(E / sigma)   # T × K  (factor scores on standardised E)
+    Lambda = pca.components_.T * sigma[:, None]   # N × K  (loadings, original units)
     U = E - F @ Lambda.T               # T × N  (idiosyncratic residuals)
     return F, Lambda, U
 
@@ -429,213 +441,14 @@ def bootstrap_factor_msfe(
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Factor bootstrap for the bivariate VAR comparison
+# No factor bootstrap for the bivariate VAR comparison
 # ─────────────────────────────────────────────────────────────────────────────
-# Same four-step skeleton as bootstrap_factor_msfe above, with three changes:
-#
-#   1. The null model per unit is a bivariate VAR(p*) rather than a univariate
-#      AR(p*), so each pair contributes TWO residual columns to E instead of one.
-#   2. The idiosyncratic reshuffle draws ONE shared time index PER PAIR and
-#      applies it to both of that pair's columns. The two equations of a VAR have
-#      contemporaneously correlated residuals — for a Phillips-curve pair that
-#      correlation IS the relationship being tested — so reshuffling the two
-#      columns independently would simulate a null world in which the pair's own
-#      shocks are unrelated. The shared cross-pair factor reshuffle (step A) is
-#      unchanged: it still captures EU-wide co-movement across pairs.
-#   3. The DGP is a vector recursion (_simulate_var) driven by the fitted Phi
-#      matrices, rather than the scalar AR recursion in _simulate_ar.
-#
-# Note MSW themselves only describe this bootstrap for the univariate case
-# (their Section 2.4); applying it to the bivariate results extends their design.
-
-
-def _simulate_var(
-    Y_seed: np.ndarray,
-    Phi: list[np.ndarray],
-    intercept: np.ndarray,
-    boot_residuals: np.ndarray,
-) -> np.ndarray:
-    # Simulate one bivariate VAR(p) pseudo-panel by feeding reshuffled residual
-    # VECTORS through the VAR dynamics. Y_seed (first p real rows) initialises it.
-    # boot_residuals is (T-p) x N; returns a T x N panel.
-    p = len(Phi)
-    N = Y_seed.shape[1]
-    T = p + len(boot_residuals)
-
-    Y_star = np.empty((T, N))
-    Y_star[:p, :] = Y_seed
-
-    for t in range(p, T):
-        # Y_star[t-p:t][::-1] = [Y_{t-1}, ..., Y_{t-p}] — most-recent-first, the
-        # same ordering build_lagged_matrix_multi produces.
-        window = Y_star[t - p : t][::-1]
-        nxt = intercept.copy()
-        for Phi_i, Y_lag in zip(Phi, window):
-            nxt = nxt + Phi_i @ Y_lag
-        Y_star[t, :] = nxt + boot_residuals[t - p]
-
-    return Y_star
-
-
-def _one_bootstrap_factor_var(
-    b: int,
-    pair_names: list,
-    all_Y: list,
-    all_p: list,
-    all_Phi: list,
-    all_intercept: list,
-    all_integration_orders: list,
-    F: np.ndarray,
-    Lambda: np.ndarray,
-    U: np.ndarray,
-    horizons: list,
-    n_train: int,
-    max_lag_search: int,
-    seed: int,
-    lag_criterion: str = "aic",
-    fixed_lags: int | None = None,
-) -> dict:
-    # One joint replication. Columns of E/U are ordered pair-major: pair k owns
-    # columns 2k and 2k+1, which is what lets step B reshuffle them together.
-    #
-    # Returns {h: [ratio, ...]} with one ratio per (pair, target column).
-    rng = np.random.default_rng(seed + b)
-    T_f, K = F.shape
-    n_pairs = len(pair_names)
-
-    # Step A: shared factor reshuffle — one permutation for every pair
-    f_idx  = rng.integers(0, T_f, size=T_f)
-    F_boot = F[f_idx]
-
-    # Step B: idiosyncratic reshuffle — one shared index PER PAIR, applied to
-    # both of that pair's columns so within-pair residual correlation survives.
-    T_u = U.shape[0]
-    U_boot = np.empty_like(U)
-    for k in range(n_pairs):
-        u_idx = rng.integers(0, T_u, size=T_u)
-        U_boot[:, 2 * k]     = U[u_idx, 2 * k]
-        U_boot[:, 2 * k + 1] = U[u_idx, 2 * k + 1]
-
-    # Step C: reconstruct bootstrap residuals
-    E_boot = F_boot @ Lambda.T + U_boot          # T x 2*n_pairs
-
-    # Step D & E: simulate each pair under its null VAR and re-run the comparison
-    ratios_per_h = {h: [] for h in horizons}
-
-    for k, pair_name in enumerate(pair_names):
-        Y_k          = all_Y[k]
-        p_k          = all_p[k]
-        Phi_k        = all_Phi[k]
-        intercept_k  = all_intercept[k]
-        d_k          = all_integration_orders[k]        # (d_i, d_j)
-        e_boot_k     = E_boot[:, 2 * k : 2 * k + 2]     # T x 2
-
-        # Drop the p_k seed rows — same alignment fix as in the univariate
-        # bootstrap above. Within a pair both columns share p_k, so the pair's
-        # own contemporaneous correlation was never affected; it is the ACROSS-
-        # pair co-movement (the point of the shared factor reshuffle) that is
-        # misaligned when pairs have different lag orders.
-        Y_star = _simulate_var(Y_k[:p_k, :], Phi_k, intercept_k, e_boot_k)[p_k:]
-
-        for target_index in (0, 1):
-            d_target = d_k[target_index]
-            for h in horizons:
-                common = dict(horizon=h, target_index=target_index,
-                              integration_order=d_target, max_lag_search=max_lag_search,
-                              lag_criterion=lag_criterion, fixed_lags=fixed_lags)
-                df_d = DirectVARForecaster(**common).rolling_forecast(Y_star, n_train)
-                df_i = IteratedVARForecaster(**common).rolling_forecast(Y_star, n_train)
-
-                msfe_d = float(np.mean(df_d["error"] ** 2))
-                msfe_i = float(np.mean(df_i["error"] ** 2))
-                ratio  = msfe_d / msfe_i if msfe_i > 0 else np.nan
-                ratios_per_h[h].append(ratio)
-
-    return ratios_per_h
-
-
-def bootstrap_factor_msfe_var(
-    panels: dict[str, dict],
-    observed_combined: pd.DataFrame,
-    horizons: list = [1, 3, 6, 12],
-    n_train: int = 120,
-    n_boot: int = 100,
-    n_factors: int = 4,
-    max_lag_search: int = 12,
-    lag_criterion: str = "aic",
-    fixed_lags: int | None = None,
-    seed: int = 42,
-) -> pd.DataFrame:
-    # Factor bootstrap for the cross-pair median MSFE ratio.
-    #
-    # Steps:
-    #   1. Fit a null bivariate VAR(p*) on each pair — one model per pair.
-    #   2. Stack the one-step residuals into a T x 2*n_pairs matrix E (pair-major
-    #      column order) and fit the factor model on it.
-    #   3. Run n_boot joint replications in parallel.
-    #   4. Compare the bootstrap distribution of the cross-pair median ratio to
-    #      the observed median, as in bootstrap_factor_msfe.
-    pair_names = list(panels.keys())
-
-    # Step 1: fit null VARs (target_index is irrelevant for the fit itself —
-    # the same one-step system is estimated regardless of which column is scored)
-    all_p, all_Phi, all_intercept, residuals_list = [], [], [], []
-    for pair_name in pair_names:
-        Y = np.asarray(panels[pair_name]["Y"], dtype=float)
-        nm = IteratedVARForecaster(horizon=1, target_index=0, integration_order=1,
-                                   max_lag_search=max_lag_search,
-                                   lag_criterion=lag_criterion, fixed_lags=fixed_lags)
-        nm.fit(Y)
-        p = nm.fitted_lags_
-        X_full, Y_out_full = build_lagged_matrix_multi(Y, p)
-        beta, _, _, _ = np.linalg.lstsq(X_full, Y_out_full, rcond=None)
-        resid = Y_out_full - X_full @ beta            # (T-p) x 2
-
-        all_p.append(p)
-        all_Phi.append(nm.Phi_)
-        all_intercept.append(nm.intercept_)
-        residuals_list.append(resid)
-
-    # Step 2: align residual lengths (trim to shortest) into a T x 2*n_pairs matrix.
-    # Column order is pair-major — pair k occupies columns 2k, 2k+1.
-    min_len = min(len(r) for r in residuals_list)
-    E = np.hstack([r[-min_len:, :] for r in residuals_list])
-
-    F, Lambda, U = _fit_factor_model(E, n_factors=n_factors)
-
-    all_Y                  = [np.asarray(panels[n]["Y"], dtype=float) for n in pair_names]
-    all_integration_orders = [panels[n]["integration_orders"] for n in pair_names]
-
-    # Step 3: parallel joint replications
-    raw = Parallel(n_jobs=-1, backend="loky")(
-        delayed(_one_bootstrap_factor_var)(
-            b, pair_names, all_Y, all_p, all_Phi, all_intercept,
-            all_integration_orders, F, Lambda, U, horizons, n_train, max_lag_search, seed,
-            lag_criterion=lag_criterion, fixed_lags=fixed_lags,
-        )
-        for b in tqdm(range(n_boot), desc="factor bootstrap (VAR)", unit="rep")
-    )
-
-    # Step 4: p-values on the cross-pair median ratio
-    records = []
-    for h in horizons:
-        obs_ratios = observed_combined.loc[
-            observed_combined["horizon"] == h, "msfe_ratio"
-        ].dropna().values
-        obs_median = float(np.median(obs_ratios)) if len(obs_ratios) > 0 else np.nan
-
-        boot_medians = np.array([float(np.nanmedian(rep[h])) for rep in raw])
-        valid = boot_medians[~np.isnan(boot_medians)]
-
-        p_val = float(np.mean(valid < obs_median)) if (len(valid) > 0 and not np.isnan(obs_median)) else np.nan
-
-        records.append({
-            "horizon":           h,
-            "median_ratio_obs":  round(obs_median, 4) if not np.isnan(obs_median) else np.nan,
-            "p_value_factor":    round(p_val, 4),
-            "boot_median":       round(float(np.nanmedian(boot_medians)), 4),
-            "boot_p05":          round(float(np.nanpercentile(boot_medians,  5)), 4),
-            "boot_p95":          round(float(np.nanpercentile(boot_medians, 95)), 4),
-        })
-
-    return pd.DataFrame(records)
+# Deliberately absent. MSW report bootstrap p-values only for their univariate
+# results (Tables 1 and 2, computed across the 170 series); their bivariate
+# section (Tables 5 and 6) reports means, medians, percentiles and "fraction
+# best" with no significance testing. Bootstrapping the pairs would extend the
+# MSW design rather than replicate it, and would require a third resampling
+# regime (one shared idiosyncratic index PER PAIR, to preserve the within-pair
+# contemporaneous residual correlation that the univariate scheme has no
+# analogue for). The VAR results are therefore reported as descriptive
+# distributions only.

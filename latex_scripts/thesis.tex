@@ -15,8 +15,7 @@
 % ── Title info ────────────────────────────────────────────────────────────────
 \title{%
   \vspace{2cm}
-  \LARGE Comparing Direct and Iterated Autoregressive Forecasts for European Macroeconomic Time Series
-  \large Expos\'e\\[4em]
+  \LARGE Comparing Direct and Iterated Forecasts for European Macroeconomic Time Series
 }
 \author{%
   Florian Metz\\[1em]
@@ -79,16 +78,35 @@ forecasts are not dominated. MSW's
 pro-iteration result is consistent with this, serving as the stable, well-specified case.
 
 The evidence to date is drawn almost entirely from U.S. data, and whether the same
-ordering holds in other economies has not been examined systematically. This paper
-applies the MSW design to a panel of monthly series for 17 European Union
-countries.
+ordering holds in other economies has not been examined systematically. This paper 
+compares the forecasting accuracy of iterated and direct multi-step-ahead 
+models for macroeconomic variables of EU members.
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Data}
+\label{sec:data}
+% ══════════════════════════════════════════════════════════════════════════════
+
+All data are monthly series from the Federal Reserve Economic Data (FRED)
+database. The panel
+covers eight macroeconomic variables for up to 17 European Union countries: the
+harmonised unemployment rate, consumer-price inflation, the ten-year government
+bond yield, industrial production, retail trade, the producer price index, a
+consumer-confidence indicator, and exports.
+Estimating a shared factor structure within each variable group (Section~\ref{sec:bootstrap})
+requires a balanced panel, which is why some series were excluded due to their short history.
+All 109 series
+are truncated at December 2019 so that the pandemic period does not distort the
+comparison.
+For a full overview of all considered series and time spans, see
+Figure~\ref{fig:data_ranges} in the appendix.
 
 % ══════════════════════════════════════════════════════════════════════════════
 \section{Theory and Methods}
 \label{sec:theory}
 % ══════════════════════════════════════════════════════════════════════════════
 
-% ── 2.1  AR(p) models and stationarity ───────────────────────────────────────
+% ── 3.1  AR(p) models and stationarity ───────────────────────────────────────
 \subsection{Autoregressive Models and Stationarity}
 
 The autoregressive
@@ -100,12 +118,12 @@ series on its $p$ most recent values:
 \end{equation}
 If the lag order is large enough so that the residual $\varepsilon_t$ is serially
 uncorrelated, the AR($p$) is correctly specified in the sense of matching the
-population best linear predictor, and OLS estimates this linear projection
-efficiently \parencite{StockWatson2020,MarcellinoStockWatson2006}.
+population best linear predictor, and the ordinary least squares (OLS) regression 
+estimates this linear projection efficiently \parencite{StockWatson2020,MarcellinoStockWatson2006}.
 
 Estimation of \eqref{eq:arp} requires stationarity: mean, variance,
 and autocovariances are time-invariant. Following MSW, such a series
-is transformed to approximate stationarity by differencing. Let $X_t$ denote the
+is transformed to induce stationarity by differencing. Let $X_t$ denote the
 target series. If $X_t$ becomes stationary after $d$
 differences it is integrated of order $d$, written $X_t \sim I(d)$, and the
 transformed series used for estimation is $y_t = \Delta^d X_t$ with $d \in
@@ -114,7 +132,7 @@ determined from the data: each country--variable series is tested individually
 with the Augmented Dickey--Fuller test, and differenced up to two times,
 so that the unit-root null is rejected at the 5\% level.
 
-% ── 2.2  Iterated and direct forecasting ─────────────────────────────────────
+% ── 3.2  Iterated and direct forecasting ─────────────────────────────────────
 \subsection{Iterated and Direct Forecasting}
 
 The objective is to forecast the level $X_{t+h}$ using information available at
@@ -131,75 +149,89 @@ is
   \qquad \widehat{y}_{j \mid t} = y_j \text{ for } j \le t .
 \end{equation*}
 The forecast of the level is then recovered by accumulating the one-step
-forecasts according to the order of integration: $\widehat{X}^{\,I}_{t+h \mid t} =
-\widehat{y}^{\,I}_{t+h \mid t}$ for $I(0)$, $X_t + \sum_{i=1}^{h}
-\widehat{y}^{\,I}_{t+i \mid t}$ for $I(1)$, and $X_t + h\,\Delta X_t +
-\sum_{i=1}^{h}\sum_{j=1}^{i} \widehat{y}^{\,I}_{t+j \mid t}$ for $I(2)$.
+forecasts according to the order of integration:
+\begin{equation*}
+  \widehat{X}^{\,I}_{t+h \mid t} =
+  \begin{cases}
+    \widehat{y}^{\,I}_{t+h \mid t}, & I(0), \\[6pt]
+    X_t + \displaystyle\sum_{i=1}^{h} \widehat{y}^{\,I}_{t+i \mid t}, & I(1), \\[6pt]
+    X_t + h\,\Delta X_t + \displaystyle\sum_{i=1}^{h}\sum_{j=1}^{i} \widehat{y}^{\,I}_{t+j \mid t}, & I(2).
+  \end{cases}
+\end{equation*}
 
-The direct forecast instead estimates a separate model for each horizon $h$,
-regressing the $h$-step-ahead transformed value on a constant and the $p$ most
-recent values,
-\begin{equation}
-  y^{h}_{t+h} = \beta + \sum_{i=1}^{p} \rho_i \, y_{t+1-i} + \varepsilon_{t+h},
-  \label{eq:direct}
-\end{equation}
-where the dependent variable $y^{h}_{t+h}$ is itself defined by the order of
-integration: it is $X_{t+h}$ for $I(0)$, the cumulative change $X_{t+h}-X_t$ for
-$I(1)$, and $X_{t+h}-X_t-h\,\Delta X_t$ for $I(2)$. The direct forecast of
-$y^{h}_{t+h}$ is
+The direct forecast instead estimates a separate AR(p) model for each horizon
+$h$, regressing the $h$-step-ahead transformed value on a constant and the $p$
+most recent values of $y$, where the dependent variable $y^{h}_{t+h}$ is itself
+defined by the order of integration: it is $X_{t+h}$ for $I(0)$, the
+cumulative change $X_{t+h}-X_t$ for $I(1)$, and $X_{t+h}-X_t-h\,\Delta X_t$ for
+$I(2)$. The direct forecast of $y^{h}_{t+h}$ is
 \begin{equation*}
   \widehat{y}^{\,D,h}_{t+h} = \widehat{\beta} + \sum_{i=1}^{p} \widehat{\rho}_i \, y_{t+1-i} ,
 \end{equation*}
-and the corresponding forecasts of $X_{t+h}$ are recovered in the same way as
-for the iterated method: $\widehat{X}^{\,D}_{t+h \mid t} =
-\widehat{y}^{\,D,h}_{t+h}$ for $I(0)$, $X_t + \widehat{y}^{\,D,h}_{t+h}$ for
-$I(1)$, and $X_t + h\,\Delta X_t + \widehat{y}^{\,D,h}_{t+h}$ for $I(2)$.
+and the corresponding forecasts of $X_{t+h}$ are recovered to levels where
+\begin{equation*}
+  \widehat{X}^{\,D}_{t+h \mid t} =
+  \begin{cases}
+    \widehat{y}^{\,D,h}_{t+h}, & I(0), \\[6pt]
+    X_t + \widehat{y}^{\,D,h}_{t+h}, & I(1), \\[6pt]
+    X_t + h\,\Delta X_t + \widehat{y}^{\,D,h}_{t+h}, & I(2).
+  \end{cases}
+\end{equation*}
 
 Both forecasts require a choice of lag order $p$. Following MSW, four
 specifications are used: two fixed orders, $p=4$ and $p=12$, and two
-data-dependent orders chosen by minimising
-$\mathrm{AIC}(p) = \log(\mathrm{SSR}(p)/T) + 2(p+1)/T$
-or the Bayes Information Criterion (BIC),
-$\mathrm{BIC}(p) = \log(\mathrm{SSR}(p)/T) + (p+1)\log(T)/T$,
+data-dependent orders chosen by minimising the Akaike Information Criterion
+(AIC) or the Bayes Information Criterion (BIC):
+\begin{equation*}
+  \mathrm{AIC}(p) = \log\!\left(\frac{\mathrm{SSR}(p)}{T}\right) + \frac{2(p+1)}{T}
+  \qquad
+  \mathrm{BIC}(p) = \log\!\left(\frac{\mathrm{SSR}(p)}{T}\right) + \frac{(p+1)\log(T)}{T}
+\end{equation*}
 where $\mathrm{SSR}(p)$ is the sum of squared residuals of the AR($p$)
-\eqref{eq:arp} for the iterated forecast, or of the $h$-step regression
-\eqref{eq:direct} for the direct forecast, each estimated with $p$ lags using
+\eqref{eq:arp} for the iterated forecast, or of the analogous $h$-step-ahead
+regression for the direct forecast, each estimated with $p$ lags using
 data through the current forecast origin \parencite{StockWatson2020,
 MarcellinoStockWatson2006}. Because the estimation window expands
 recursively, $T$ is the number of observations available at that origin, so
 the AIC and BIC, and hence the selected order, are recomputed at every origin
 rather than fixed once on the full sample.
 
-% ── 2.3  Bias–variance tradeoff ──────────────────────────────────────────────
+% ── 3.3  Bias–variance tradeoff ──────────────────────────────────────────────
 \subsection{Bias--Variance Tradeoff}
 
 The relative accuracy of the two methods reflects a trade-off between bias and
 estimation variance. The iterated forecast estimates only the one-step model and is
-therefore asymptotically efficient under correct specification; its weakness is bias,
-since a misspecified one-step model is compounded at each of the $h$ iterations.
-The direct forecast has the opposite profile: estimating the horizon-specific
-relationship in a single regression, it does not compound a one-step error and is
-more robust to misspecification, but the $h$-step regression \eqref{eq:direct} has
-overlapping dependent variables across adjacent origins, so its errors are serially
-correlated and it is not asymptotically efficient
-\parencite{StockWatson2020}. Which effect dominates in a given sample is therefore an empirical matter
-\parencite{MarcellinoStockWatson2006}.
+therefore asymptotically efficient under correct specification since the one-step
+error $\varepsilon_t$ is white noise. The AR($p$) OLS estimator therefore satisfies
+the Gauss--Markov conditions and is the best linear unbiased estimator (BLUE).
+In contrast, the direct $h$-step regression's error is generally serially correlated for any
+stationary process, so the direct estimator is not BLUE \parencite{Bhansali1996}.
 
-The direct model's inefficiency can be reduced by estimating the horizon-specific
-regressions jointly. \textcite{PesaranPickTimmermann2011} do exactly this: they
+When the iterated model is misspecified, the one-step error compounds over the
+iterations, so its bias exceeds that of a direct model estimated given the same
+lag order. The iterated models efficiency does not persist under misspecification either,
+ as the one-step error is then no longer white noise.
+Beyond some degree of misspecification the efficiency advantage no longer
+offsets the compounding bias and the direct forecast becomes preferable; Whether the 
+one-step models fitted to a given set of series are misspecified
+to that degree cannot be settled theoretically, which is why the comparison is
+an empirical one \parencite{MarcellinoStockWatson2006}.
+
+Furthermore, the direct model's inefficiency can be reduced by estimating the horizon-specific
+regressions jointly as done by \textcite{PesaranPickTimmermann2011}: they
 exploit the correlation of the direct forecast errors through seemingly unrelated
 regression estimation and sharpen lag selection with a finite-sample-corrected
 Akaike criterion, which together narrow the direct strategy's disadvantage.
 Crucially, they apply this improved direct method to the same 170 U.S. series
 used by MSW, re-running the comparison on MSW's own data. Even with these
 refinements, the iterated forecast remains at least as accurate as the direct
-forecast for most variables, so the pro-iteration conclusion of MSW is left
-intact.
+forecast for most variables, so the pro-iteration conclusion of MSW holds regardless.
 
-% ── 2.4  Evaluation and hypothesis testing ───────────────────────────────────
+% ── 3.4  Evaluation and hypothesis testing ───────────────────────────────────
 \subsection{Evaluation and Hypothesis Testing}
+\label{sec:evaluation}
 
-Both methods are evaluated in a pseudo-out-of-sample (recursive) design, as in
+Both methods are evaluated in a pseudo-out-of-sample (POOS) recursive design, as in
 MSW. The model is estimated on an initial training window of $120$ observations
 and forecasts the value $h$ periods ahead using only data
 available at the origin; the window is then expanded by one observation, the
@@ -211,12 +243,12 @@ forecast origins in the recursive evaluation: $T_1$ is the end of the initial
 $120$-observation training window, and $T_2$ is the last origin for which the
 $h$-step-ahead outcome $X_{t+h}$ still lies within the sample. These errors are
 summarised for
-each series, method, and horizon by the sample mean squared forecast error (MSFE):
+each series, model, and horizon by the sample mean squared forecast error (MSFE):
 \begin{equation*}
   \mathrm{MSFE} = \frac{1}{T_2 - T_1 + 1} \sum_{t=T_1}^{T_2} e_{t+h}^2 .
 \end{equation*}
 
-Direct and iterated forecasts are compared through the ratio $\mathcal{R} =
+Direct and iterated forecasts are then compared through the ratio $\mathcal{R} =
 \mathrm{MSFE}_{\text{D}} / \mathrm{MSFE}_{\text{I}}$, so that
 $\mathcal{R} < 1$ indicates that the direct forecast is the more accurate and
 $\mathcal{R} > 1$ that the iterated forecast is. To summarise performance, the
@@ -225,69 +257,257 @@ is taken across countries for each macroeconomic variable and forecasting horizo
 
 A median ratio below one might reflect a genuine advantage of the direct method
 or merely sampling variation. Quantifying this requires a test statistic which
-provides a p-value for the null-hypothesis that the iterated model 
+provides a p-value for the null-hypothesis that the iterated model
 systematically outperforms the direct model.
 The natural single-series test of equal predictive
 accuracy, that of \textcite{DieboldMariano1995}, is not appropriate here: the
-statistic is computed across series, and series of the same macroeconomic variable 
-for different countries mexhibit considerable co-movement 
+statistic is computed across series, and series of the same macroeconomic variable
+for different countries exhibit considerable co-movement
 because they respond to common shocks. Treating them as independent
 would overstate the precision of the median and make the test unreliable
-\parencite{MarcellinoStockWatson2006}. 
+\parencite{MarcellinoStockWatson2006}.
 
+% ── 3.5  Factor bootstrap ─────────────────────────────────────────────────────
 \subsection{Factor Bootstrap}
+\label{sec:bootstrap}
 
-MSW therefore use a
-factor-model bootstrap. Under the null that the iterated model is correctly
-specified, the one-step residuals of all series are decomposed into a common and
-an idiosyncratic component by a principal-components factor model, pseudo-samples
-that preserve the cross-series co-movement are generated, the whole evaluation is
-repeated on each, and the bootstrap distribution of the cross-series median ratio
-is obtained. The bootstrap $p$-value is the fraction of bootstrap medians below
-the observed median ratio.
+MSW therefore use a bootstrap built on a factor model. The null hypothesis is
+that the iterated model is correctly specified. In this case, the bias-variance tradeoff
+is no longer ambiguous: the direct model is less efficient and cannot make up for it through a lower bias.
+the alternative hypothesis is
+that the direct forecast is more accurate, which occurs when the bias of the iterated model
+is big enough to make the unbiased, less efficient direct model the better choice.
+Following MSW, the bootstrap evaluation will be limited to the univariate models.
 
-The implementation follows this logic but departs from MSW in three respects.
-First, because the present
-panel mixes variables measured on very different scales and dynamics, a single
-pooled factor model following MSW is inappropriate; the bootstrap is therefore run separately
-within each variable group and for each lag criterion. Second, MSW draw pseudo-samples
-parametrically from the estimated
-loadings and error variances, whereas the implementation resamples the estimated
-factor scores and idiosyncratic residuals: in each replication the factor scores
-are reshuffled with a single shared time index, so the common component is
-permuted identically across all series and the co-movement is preserved, while
-the idiosyncratic residuals are reshuffled independently across series. The
-reconstructed residuals are then fed through each series' null AR($p_i$) dynamics
-to generate the pseudo-data.\footnote{For the fixed-lag specifications ($p=4$,
-$p=12$) the null is correctly specified by construction, since the forecasts use
-the same order that generates the data. For the AIC and BIC specifications the
-null order $p_i$ is selected once on the full sample, whereas the forecasts
-re-select the order within each rolling window; iterated is therefore correctly
-specified only up to this selection noise, not exactly in every window.} Third,
-the number of factors is set to 4. The null hypothesis, the test statistic,
-and the definition of the $p$-value are unchanged.
+Pseudo-samples are generated that
+satisfy the null by construction while retaining the cross-country
+co-movement of the actual data, the entire evaluation of Section~\ref{sec:evaluation} is
+repeated on each pseudo-sample, and the resulting distribution of the
+cross-series median ratio $\widetilde{\mathcal{R}}_h$ serves as the null
+distribution against which the observed median is judged.
 
+% ── Step 1 ───────────────────────────────────────────────────────────────────
+\subsubsection*{Step 1: null models and one-step residuals}
+
+For each series $i = 1,\dots,N$ within a variable group, the AR($p_i$) of
+\eqref{eq:arp} is estimated by OLS on the full sample, yielding
+$\widehat{\alpha}_i$, $\widehat{\phi}_{i1},\dots,
+\widehat{\phi}_{ip_i}$ and the one-step-ahead residuals
+\begin{equation*}
+  e_{it}
+  = y_{i,t+1}
+    - \widehat{\alpha}_i
+    - \sum_{j=1}^{p_i} \widehat{\phi}_{ij}\, y_{i,t+1-j} .
+\end{equation*}
+The lag order $p_i$ is fixed at this point by whichever of the four lag orders is
+under test, and is not re-selected again inside the bootstrap: for the
+fixed-lag specifications $p_i = 4$ and $p_i = 12$ throughout, and for the AIC
+and BIC specifications $p_i$ is chosen once on the full sample by the
+corresponding criterion.
+
+Since the estimation window $T$ differs by variable group, 
+a separate factor model is estimated within each of the eight groups rather than 
+pooled across all series as MSW does using the entirely balanced US panel.
+Moreover $p_i$ differs across countries, the residual vectors have different
+lengths $T_i - p_i$. They are trimmed to the length of the
+shortest $T = \min_i (T_i - p_i)$, and stacked into the $T \times N$ matrix
+$E$. Table~\ref{tab:groups} reports the
+resulting dimensions.
+Because the bootstrap creates data purely on the assumption that the iterated
+model is correct, the horizon does not affect the number of usable residuals T for this step.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \begin{tabular}{lrrrr}
+    \toprule
+    Variable group & $N$ & $T_i$ & $T$ & $p_i$ range \\
+    \midrule
+    Unemployment          & 17 & 260 & 248 & 3--12 \\
+    Consumer confidence   & 14 & 277 & 271 & 0--6  \\
+    CPI                   & 14 & 635 & 552 & 5--12 \\
+    Retail trade          & 14 & 299 & 286 & 1--12 \\
+    Bond yield            & 13 & 314 & 305 & 1--9  \\
+    Exports               & 13 & 600 & 587 & 4--12 \\
+    Industrial production & 12 & 660 & 647 & 3--12 \\
+    Producer prices       & 12 & 456 & 443 & 1--12 \\
+    \bottomrule
+  \end{tabular}
+  \caption{Bootstrap dimensions by variable group under AIC lag selection.
+  $N$ is the number of countries, $T_i$ the length of the stationary transform
+  on the group's common window, and $T$ the number of usable residual dates
+  after trimming.}
+  \label{tab:groups}
+\end{table}
+
+% ── Step 2 ───────────────────────────────────────────────────────────────────
+\subsubsection*{Step 2: the static factor model}
+
+The residuals of different countries are strongly contemporaneously
+correlated, since the countries respond to common shocks. Following MSW, this
+dependence is modelled by a static factor model with $r=4$ factors, denoted as
+\begin{equation}
+  E = F \Lambda' + U ,
+  \label{eq:factor}
+\end{equation}
+where $F$ is the $T \times r$ matrix of unobserved common factors, $\Lambda$
+the $N \times r$ matrix of loadings, and $U$ the $T \times N$ matrix of
+idiosyncratic components: the parts of the residuals that the model assumes to be specific to
+individual countries. The product $F\Lambda'$ is the common component. Writing
+$F_t'$ for the $t$th row of $F$ and $\Lambda_i'$ for the $i$th row of
+$\Lambda$, series $i$ at date $t$ satisfies $e_{it} = \Lambda_i' F_t + u_{it}$.
+
+The factors are unobserved and are estimated by principal components on $E$,
+exactly as in MSW and in \textcite{StockWatson2020}. This gives estimates
+$\widehat{F}$ and $\widehat{\Lambda}$ with three properties used in Step~3:
+the estimated factors have mean zero, their columns are mutually orthogonal,
+and they are orthogonal to the estimated idiosyncratic component
+$\widehat{U} = E - \widehat{F}\widehat{\Lambda}'$, so
+$\widehat{F}'\widehat{U} = 0$. Because $\widehat{U}$ is defined residually,
+$E = \widehat{F}\widehat{\Lambda}' + \widehat{U}$ holds exactly, which
+guarantees that the pseudo-residuals of Step~3 reproduce the total variance
+of the actual residuals regardless of how well the factor model fits.
+
+The columns of $E$ are standardised before
+the decomposition, so that principal components are taken on the residual
+correlation matrix rather than the covariance matrix; the loadings are
+rescaled by the column standard deviations afterwards, so
+$\widehat{F}\widehat{\Lambda}'$ and $\widehat{U}$ remain in the residuals'
+original units.
+
+% ── Step 3 ───────────────────────────────────────────────────────────────────
+\subsubsection*{Step 3: resampling the estimated components}
+
+MSW draw their pseudo-residuals \emph{parametrically}: they treat the
+estimated loadings and error variances as the parameters of a distribution and
+simulate new factors and idiosyncratic errors from it. However assuming a certain
+underlying distribution of the shared and country specific shocks can never perfectly
+replicate the real behaviour of macroeconomic shocks. In contrast, \emph{resampling}
+the residuals ensures that not only the variance, but also the skew and kurtosis of the
+underlying distribution is preserved in the pseudo data. Therefore this method is chosen,
+also since it provides a country-specific tail shape rather than a single shared one.
+
+Replication $b = 1,\dots,B$ proceeds as follows. First, a single index vector
+\begin{equation*}
+  \tau^{(b)} = \bigl(\tau^{(b)}_1, \dots, \tau^{(b)}_T\bigr),
+  \qquad
+  \tau^{(b)}_t \sim \text{iid Uniform}\{1,\dots,T\},
+\end{equation*}
+is drawn with replacement and applied to the rows of $\widehat{F}$. Crucially,
+this one index vector is used for \emph{every} series in the group. Second,
+$N$ further index vectors $\varsigma^{(b,i)}$, $i = 1,\dots,N$, are drawn
+independently of $\tau^{(b)}$ and of each other, and applied to the columns of
+$\widehat{U}$ one series at a time. Third, the pseudo-residuals are
+reassembled through \eqref{eq:factor}:
+\begin{equation}
+  F^{*}_t = \widehat{F}_{\tau^{(b)}_t},
+  \qquad
+  u^{*}_{it} = \widehat{u}_{i,\varsigma^{(b,i)}_t},
+  \qquad
+  e^{*}_{it} = \widehat{\Lambda}_i' F^{*}_t + u^{*}_{it} .
+  \label{eq:resample}
+\end{equation}
+
+The two index vectors do different jobs. Because $\tau^{(b)}$ is shared, every
+country's simulated shock at a new date $t$ is built from the same underlying
+historical draw of the common factor, $F^{*}_t = \widehat{F}_{\tau^{(b)}_t}$,
+weighted only by that country's own loadings $\widehat{\Lambda}_i$. Whatever
+correlation the countries common components had on the original date is
+therefore reproduced automatically: every series is always looking at the
+identical $F^{*}_t$, just relabelled to a new date. The idiosyncratic
+reshuffle through $\varsigma^{(b,i)}$ is drawn
+independently for every series, so no historical date links one country's
+idiosyncratic draw to another's. In other words: the resampling preserves the
+contemporaneous cross-country dependence carried by the factors and shuffles
+the remaining idiosyncratic shocks in time within each country's series.
+
+% ── Step 4 ───────────────────────────────────────────────────────────────────
+\subsubsection*{Step 4: generating the pseudo-data}
+
+The pseudo-residuals are fed through each country's null dynamics. For each
+series $i$,
+\begin{equation}
+  y^{*}_{i,t}
+  = \widehat{\alpha}_i
+    + \sum_{j=1}^{p_i} \widehat{\phi}_{ij}\, y^{*}_{i,t-j}
+    + e^{*}_{it},
+  \qquad t = 1,\dots,T,
+  \label{eq:simulate}
+\end{equation}
+initialised at the first $p_i$ observations of the actual stationary
+transform, $y^{*}_{i,1-j} = y_{i,1-j}$ for $j = 1,\dots,p_i$. These $p_i$ seed
+values are then discarded, so that the evaluated pseudo-series has exactly $T$
+observations.
+
+Equation~\eqref{eq:simulate} makes the null true by construction. 
+Whatever the shocks are, and whatever
+distribution they happen to follow, $y^{*}_{i}$ is generated by a linear
+AR($p_i$) with coefficients $\widehat{\alpha}_i, \widehat{\phi}_{ij}$. The
+conditional mean of $y^{*}_{i,t}$ given its own past is therefore exactly the
+one-step model that the iterated forecast estimates, and the iterated forecast
+is efficient on the pseudo-data by construction. 
+
+For the fixed-lag specifications ($p=4$, $p=12$) the correspondence is exact, since the
+forecasts use the same order that generates the data. For the AIC and BIC
+specifications the null order $p_i$ is selected once on the full sample,
+whereas the POOS forecasts re-select the order within each rolling window; the
+iterated forecast is then correctly specified only up to this selection noise,
+not exactly in every window.
+
+To ensure the pseudo-series are stationary, the fitted recursion in
+\eqref{eq:simulate} is checked for unit roots. This is checked directly via
+the companion-matrix eigenvalues rather than a unit root test, since, unlike for the actual data,
+the fitted coefficients are already known rather than having to be inferred. Formally, for country $i$
+with selected order $p_i$,
+\begin{equation}
+  C_i =
+  \begin{pmatrix}
+    \widehat{\phi}_{i1} & \widehat{\phi}_{i2} & \cdots & \widehat{\phi}_{i,p_i-1} & \widehat{\phi}_{i,p_i} \\
+    1 & 0 & \cdots & 0 & 0 \\
+    0 & 1 & \cdots & 0 & 0 \\
+    \vdots & & \ddots & & \vdots \\
+    0 & 0 & \cdots & 1 & 0
+  \end{pmatrix},
+  \qquad
+  \max_{j=1,\dots,p_i} \left| \lambda_j(C_i) \right| < 1,
+  \label{eq:companion}
+\end{equation}
+where $\lambda_j(C_i)$ denotes the $j$-th eigenvalue of the companion matrix $C_i$; the recursion is
+stable, and the pseudo-data usable, only if this holds.
+
+% ── Step 5 ───────────────────────────────────────────────────────────────────
+\subsubsection*{Step 5: re-evaluation, the statistic, and the $p$-value}
+
+The pseudo-series are then treated exactly as the actual data. For every
+country $i$ and every horizon $h$, the full POOS procedure of
+Section~\ref{sec:evaluation} is run on $y^{*}_{i}$, and their ratio
+$\mathcal{R}^{*(b)}_{i,h}$ is recorded. The replication's contribution to the
+null distribution is the cross-series median of these ratios,
+\begin{equation*}
+  \widetilde{\mathcal{R}}^{*(b)}_{h}
+  = \operatorname{median}_{i = 1,\dots,N} \mathcal{R}^{*(b)}_{i,h} ,
+\end{equation*}
+which is the same functional of the pseudo-data that
+$\widetilde{\mathcal{R}}_h$ is of the actual data.
+
+The $B$
+replications form the collection $\{\widetilde{\mathcal{R}}^{*(1)}_{h},\dots,
+\widetilde{\mathcal{R}}^{*(B)}_{h}\}$, which forms the bootstrap null distribution of the
+median ratio for a given horizon $h$. Following MSW, the $p$-value is the fraction of
+that distribution lying below the observed median,
+\begin{equation}
+  \widehat{p}_h
+  = \frac{1}{B} \sum_{b=1}^{B}
+    \mathbf{1}\!\left\{
+      \widetilde{\mathcal{R}}^{*(b)}_{h} < \widetilde{\mathcal{R}}_{h}
+    \right\},
+  \label{eq:pvalue}
+\end{equation}
+a one-sided test against the alternative that the direct forecast is the more
+efficient.
 
 % ══════════════════════════════════════════════════════════════════════════════
-\section{Data}
-\label{sec:data}
-% ══════════════════════════════════════════════════════════════════════════════
-
-All data are monthly series from the Federal Reserve Economic Data (FRED)
-database. The panel
-covers eight macroeconomic variables for up to 17 European Union countries: the
-harmonised unemployment rate, consumer-price inflation, the ten-year government
-bond yield, industrial production, retail trade, the producer price index, a
-consumer-confidence indicator, and exports.
-The factor model requires a balanced panel per variable, this is why some series
-were excluded due to their short history.
-All 109 series
-are truncated at December 2019 so that the pandemic period does not distort the
-comparison.
-
-
-% ══════════════════════════════════════════════════════════════════════════════
-\section{Preliminary Results}
+\section{Results}
 \label{sec:results}
 % ══════════════════════════════════════════════════════════════════════════════
 
@@ -325,6 +545,16 @@ appendix.
 
 \begin{figure}[htbp]
   \centering
+  \includegraphics[width=1\textwidth]{../results/plots/data_ranges.png}
+  \caption{Data availability by country and variable group. Coloured bars show
+  the observed time span of each series; grey bars mark series excluded from
+  the analysis due to short history. Dashed red lines mark the start and end of
+  the analysis window; the shaded band marks the 120-month training window.}
+  \label{fig:data_ranges}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
   \includegraphics[width=1\textwidth]{../results/plots/msfe_heatmap.png}
   \caption{Median MSFE ratio $\widetilde{\mathcal{R}}_h$ of the direct relative
   to the iterated forecast. Each panel is a variable group; within a panel the
@@ -348,7 +578,7 @@ appendix.
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=1\textwidth]{../results/plots/msfe_horizon_scatter.png}
-  \caption{Rolling pseudo-out-of-sample median MSFE ratio of the direct relative
+  \caption{Rolling POOS median MSFE ratio of the direct relative
   to the iterated forecast, by variable group, under AIC lag selection. Dots mark
   the discrete horizons ($h = 3, 6, 12, 24$ months) at which the ratio is
   evaluated.}

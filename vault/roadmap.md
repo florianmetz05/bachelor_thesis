@@ -5,19 +5,21 @@
 
 05-09 
 
-finish VAR implementation
+~~finish VAR implementation~~ done
 
-set up hetzner server and do a test run with 50 bootstrap replications and 100 random VAR pairs
+~~set up hetzner server and do a test run with 50 bootstrap replications and 100 random VAR pairs~~
+obsolete
 
-decide on # of bootstrap replications and # of VAR pairs for final run
+~~decide on # of bootstrap replications and # of VAR pairs for final run~~ 
+200 reps, 400 pairs
 
 do the final run, these results will be used no matter what
 
-respond to linus nüsing
+~~respond to linus nüsing~~ done
 
-create structured draft of the thesis with chapters, include expose critique and fix accordingly
+06 create structured draft of the thesis with chapters, include expose critique and fix accordingly: got through to 3.5 step 4
 
-write a detailed explanation of the bootstrap and have a finished consistent notation for all computations
+06 write a detailed explanation of the bootstrap and have a finished consistent notation for all computations: got through to 3.5 step 4
 
 10-16
 

@@ -55,6 +55,8 @@ is no longer ambigious: the direct model is less efficient and cannot make up fo
 the alternative hypothesis is
 that the direct forecast is more accurate, which occurs when the bias of the iterated model 
 is big enough to make the unbiased, less efficient direct model the better choice.
+Following MSW, the bootstrap evaluation will be limited to the univariate models.
+
 Pseudo-samples are generated that
 satisfy the null by construction while retaining the cross-country
 co-movement of the actual data, the entire evaluation of Section~2.4 is
@@ -153,24 +155,19 @@ covariance matrix rather than the correlation matrix, and countries with more
 volatile residuals receive more weight in the factors. Within a variable
 group every series is the same macroeconomic variable measured for a
 different country, so differences in residual variance are themselves part
-of the cross-sectional structure the bootstrap is meant to reproduce, not a
-nuisance of incommensurable units.
-
-The number of factors is set to $r = 4$ following MSW rather than selected by
-an information criterion such as that of \textcite{BaiNg2002}, so that the
-choice does not vary across groups, horizons, or lag rules. Four factors
-account for between 55\% and 90\% of the total residual variance depending on
-the group (Table~\ref{tab:groups}).
+of the cross-sectional structure the bootstrap is meant to reproduce.
 
 % ── Step 3 ───────────────────────────────────────────────────────────────────
 \subsubsection*{Step 3: resampling the estimated components}
 
-Steps 1 and 2 follow MSW. Step 3 is where the implementation departs from
-them. MSW draw their pseudo-residuals \emph{parametrically}: they treat the
+MSW draw their pseudo-residuals \emph{parametrically}: they treat the
 estimated loadings and error variances as the parameters of a distribution and
-simulate new factors and idiosyncratic errors from it. Here the estimated
-components are instead \emph{resampled}, so that no distributional assumption
-about the innovations is imposed.
+simulate new factors and idiosyncratic errors from it. However assuming a certain
+underlying distribution of the shared and country specific shocks can never perfectly
+replicate the real behaviour of macroeconomic shocks. In contrast, \emph{resampling} 
+the residuals ensures that not only the variance, but also the skew and kurtosis of the
+underlying distribution is preserved in the pseudo data. Therefore this method is chosen,
+also since it provides a country-specific tail shape rather than a single shared one.
 
 Replication $b = 1,\dots,B$ proceeds as follows. First, a single index vector
 \begin{equation*}
@@ -193,46 +190,34 @@ reassembled through \eqref{eq:factor}:
   \label{eq:resample}
 \end{equation}
 
-The two index vectors do different jobs, and the properties of
-\eqref{eq:resample} make this precise. Write $\mathbb{E}^*$ for expectation
-over the bootstrap draws, holding the data fixed, and let $\widehat{\Sigma}_F
-= T^{-1}\widehat{F}'\widehat{F}$ be the sample second-moment matrix of the
-estimated factors. Because $\tau^{(b)}$ is shared, for any two distinct series
-$i \neq j$ the contemporaneous cross moment is
-\begin{equation}
-  \mathbb{E}^*\!\left[e^{*}_{it}\, e^{*}_{jt}\right]
-  = \widehat{\Lambda}_i' \widehat{\Sigma}_F \widehat{\Lambda}_j ,
-  \label{eq:cross}
-\end{equation}
-which is exactly the common-component covariance measured in the actual
-residuals; the idiosyncratic terms contribute nothing because
-$\varsigma^{(b,i)}$ and $\varsigma^{(b,j)}$ are independent. Because both
-index vectors are iid over $t$, and because $\iota'\widehat{F} = 0$, every
-cross moment at a non-zero lag vanishes,
-\begin{equation}
-  \mathbb{E}^*\!\left[e^{*}_{it}\, e^{*}_{j,t+k}\right] = 0
-  \qquad \text{for all } i, j \text{ and all } k \neq 0 ,
-  \label{eq:serial}
-\end{equation}
-up to a term of order $\bar{e}_i \bar{e}_j$, which is negligible for the
-reason given in Step~2. In words: the resampling preserves the contemporaneous
-cross-country dependence carried by the factors and destroys everything else.
+The two index vectors do different jobs. Because $\tau^{(b)}$ is shared, every
+country's simulated shock at a new date $t$ is built from the same underlying
+historical draw of the common factor, $F^{*}_t = \widehat{F}_{\tau^{(b)}_t}$,
+weighted only by that country's own loadings $\widehat{\Lambda}_i$. Whatever
+correlation the countries' common components had on the original date is
+therefore reproduced automatically: every series is always looking at the
+identical $F^{*}_t$, just relabelled to a new date. The idiosyncratic
+reshuffle does the opposite by construction: $\varsigma^{(b,i)}$ is drawn
+independently for every series, so no historical date links one country's
+idiosyncratic draw to another's. In other words: the resampling preserves the
+contemporaneous cross-country dependence carried by the factors and shuffles 
+the remaining idiosyncratic shocks in time within each country's series.
 
 Both halves of that statement are what the design requires. Destroying serial
 dependence is not a distortion but an implication of the null: if the
 AR($p_i$) is correctly specified, then its innovation is serially
-uncorrelated, so a scheme that draws the shocks
-independently over time generates data that satisfy the null exactly.
-Preserving contemporaneous dependence is necessary because the null says
-nothing about the cross-section, and the statistic being tested is a median
-taken \emph{across} series: the width of its null distribution is governed by
-how strongly the countries move together, and resampling the series
-independently would narrow that distribution artificially and bias the
-$p$-values downward.
+uncorrelated, and drawing a fresh, independent index at every date $t$ ---
+both $\tau^{(b)}$ and every $\varsigma^{(b,i)}$ --- generates data with
+exactly that property. Preserving contemporaneous dependence is necessary
+because the null says nothing about the cross-section, and the statistic
+being tested is a median taken \emph{across} series: the width of its null
+distribution is governed by how strongly the countries move together, and
+resampling the series independently would narrow that distribution
+artificially and bias the $p$-values downward.
 
-What \eqref{eq:cross} discards is the cross-country covariance still present
-in the idiosyncratic components after only $r=4$ factors have been extracted,
-since these are resampled independently. This residual amount is small: in the
+What resampling the idiosyncratic components independently discards is the
+cross-country covariance still present in $\widehat{U}$ after only $r=4$
+factors have been extracted. This residual amount is small: in the
 bond-yield group, for instance, the mean absolute off-diagonal covariance of
 $\widehat{U}$ is $0.0006$ against $0.0224$ for $E$ itself, so roughly 97\% of
 the contemporaneous cross-sectional covariance survives the resampling.
@@ -261,8 +246,8 @@ country, it varies considerably within a group --- from 1 to 9 lags for bond
 yields and from 1 to 12 for producer prices under AIC. Retaining the seed
 values would leave the shock $e^{*}_{it}$ sitting at position $t + p_i$ of
 country $i$'s pseudo-series, that is, at calendar positions up to eleven
-months apart across countries. The common factor draw $F^{*}_t$, which
-\eqref{eq:cross} places in every country simultaneously, would then arrive at
+months apart across countries. The common factor draw $F^{*}_t$, which the
+shared index places in every country simultaneously, would then arrive at
 a different date in each of them, and the co-movement that Step~3 is built to
 preserve would be dispersed across the time axis before the evaluation ever
 sees it. Discarding the seed restores the alignment.

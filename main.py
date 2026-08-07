@@ -7,7 +7,7 @@ from collections import defaultdict
 from src.data import make_stationary, EXCLUDED_SERIES
 from src.evaluation import (
     run_comparison_multi, bootstrap_factor_msfe,
-    run_comparison_var_multi, bootstrap_factor_msfe_var,
+    run_comparison_var_multi,
 )
 from src.pairs import random_pairs, build_pair_panels
 from src.plots import (
@@ -238,41 +238,14 @@ if RUN_VAR:
     combined_var = pd.concat(var_frames, ignore_index=True)
     print(combined_var.to_string(index=False))
 
-    # ── Factor bootstrap for pairs ───────────────────────────────────────────
-    # Unlike the univariate bootstrap above, this does NOT split by variable
-    # type: every pair spans two different variable types by construction (the
-    # cross-category rule), so there is no variable-type grouping to split on.
-    # All pairs therefore enter one PCA — the residual matrix is T x 2*n_pairs
-    # in pair-major column order. See [[factor bootstrap VAR]] in the vault for
-    # the three ways this differs from the univariate version.
-    boot_var_frames = []
-    for criterion in CRITERIA:
-        boot_path     = f"results/bootstrap/factor_boot_var_{criterion}.joblib"
-        obs_criterion = combined_var[combined_var["criterion"] == criterion]
-
-        if REUSE_BOOTSTRAP and os.path.exists(boot_path):
-            print(f"Loading VAR bootstrap from {boot_path} ...")
-            df_boot_v = joblib.load(boot_path)
-        else:
-            df_boot_v = bootstrap_factor_msfe_var(
-                panels, obs_criterion,
-                horizons=HORIZONS, n_train=N_TRAIN, n_boot=N_BOOT,
-                n_factors=min(4, 2 * len(panels) - 1),
-                max_lag_search=12,
-                lag_criterion=CRITERIA[criterion]["lag_criterion"],
-                fixed_lags=CRITERIA[criterion]["fixed_lags"],
-            )
-            os.makedirs(os.path.dirname(boot_path), exist_ok=True)
-            joblib.dump(df_boot_v, boot_path)
-            print(f"VAR bootstrap saved to {boot_path}")
-
-        df_boot_v["criterion"] = criterion
-        boot_var_frames.append(df_boot_v)
-
-    df_factor_boot_var = pd.concat(boot_var_frames, ignore_index=True)
-    print("\nFactor bootstrap (VAR) — cross-pair median MSFE ratio p-values:")
-    print(df_factor_boot_var.to_string(index=False))
-    df_factor_boot_var.to_csv("results/tables/factor_boot_pvalues_var.csv", index=False)
+    # ── No factor bootstrap for pairs ────────────────────────────────────────
+    # MSW report bootstrap p-values only for the univariate results (their
+    # Tables 1 and 2, computed across the 170 series). Their bivariate section
+    # (Tables 5 and 6) reports means, medians, percentiles and "fraction best"
+    # with no significance testing at all. Bootstrapping the pairs would
+    # therefore go beyond the MSW design rather than replicate it, so the VAR
+    # results are reported as descriptive distributions only, matching what MSW
+    # themselves present.
     combined_var.to_csv("results/tables/combined_final_var.csv", index=False)
 
     # Cache everything the (still to be written) VAR plotting functions will need,

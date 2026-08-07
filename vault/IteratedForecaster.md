@@ -9,3 +9,5 @@ what happens:
 output: forecast of the target [[differenced time series]] value at t+h — for I(0) just the final iterated prediction, for I(1)/I(2) the accumulated sum ([[rolling_forecast]] then adds the level anchor back to get an actual level forecast)
 
 Contrast with [[DirectForecaster]]: same [[build_lagged_matrix]] input format and same lag-selection logic, but here only one one-step model is ever fit, and the h-step forecast is built by repeatedly feeding its own output back in, instead of estimating a separate regression per horizon.
+
+Worked numeric example: [[iterated vs direct toy example]]

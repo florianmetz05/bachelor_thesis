@@ -1,5 +1,6 @@
 import os
 import glob
+import textwrap
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -39,6 +40,7 @@ _OI_VERMIL = "#D55E00"
 _OI_PURPLE = "#CC79A7"
 _OI_GREY   = "#999999"
 
+_BAR_BLUE = "#A0BCE8"   # single blue used by the lag-selection figures
 _DARK = "#2b2b2b"
 _GREY = "#c8c8c8"
 
@@ -89,19 +91,22 @@ def plot_msfe_heatmap(
 
     h_min = min(horizons)
 
-    fp_tick = fm.FontProperties(fname=_LM_ROMAN_8_BOLD, size=9) if _LM_ROMAN_8_BOLD else None
-
-    _rc = {"font.family": "serif", "font.serif": ["Latin Modern Roman"],
-           "font.weight": "bold", "axes.titleweight": "bold",
-           "axes.labelweight": "bold", "mathtext.fontset": "cm"}
+    # All text (titles, ticks, axis labels) is set in the same Computer Modern
+    # face that mathtext's 'cm' fontset uses for the annotated numbers, so the
+    # figure reads as a single font. cmr10 ships with matplotlib, so this needs
+    # no system font lookup; unicode_minus is off because cmr10 has no U+2212.
+    _rc = {"font.family": "cmr10",
+           "font.weight": "normal", "axes.titleweight": "normal",
+           "axes.labelweight": "normal", "mathtext.fontset": "cm",
+           "axes.unicode_minus": False, "axes.formatter.use_mathtext": True}
 
     with plt.rc_context(_rc):
-        # grid layout: 4 columns, 2 rows
-        N_COLS, N_ROWS = 4, 2
+        # grid layout: 2 columns, 4 rows
+        N_COLS, N_ROWS = 2, 4
         fig, axes = plt.subplots(
             N_ROWS, N_COLS,
-            figsize=(N_COLS * 4.0, N_ROWS * 3.8),
-            gridspec_kw={"hspace": 0.3, "wspace": 0.15},
+            figsize=(N_COLS * 5.0, N_ROWS * 3.3),
+            gridspec_kw={"hspace": 0.45, "wspace": 0.12},
         )
         axes_flat = axes.flatten()
 
@@ -117,7 +122,7 @@ def plot_msfe_heatmap(
             window_str = f", {window} months" if window is not None else ""
             ax.set_title(
                 f"{LABEL_VAR.get(vt, vt)}\n(n={n}{window_str})",
-                fontsize=9, pad=4,
+                fontsize=14, pad=6,
             )
 
             # build ratio matrix and p-value matrix for this variable type.
@@ -146,8 +151,8 @@ def plot_msfe_heatmap(
                     ratio_mat[r, c] = v
                     pval_mat[r, c]  = p
                     # Render values in LaTeX's math font (mathtext, 'cm' fontset).
-                    v_str = f"${v:.2f}$" if not np.isnan(v) else "$-$"
-                    annot[r, c] = f"{v_str}\n$({p:.2f})$" if not np.isnan(p) else v_str
+                    v_str = f"${v:.3f}$" if not np.isnan(v) else "$-$"
+                    annot[r, c] = f"{v_str}\n$({p:.3f})$" if not np.isnan(p) else v_str
 
             crit_display = {"aic": "AIC", "bic": "BIC", "p4": "AR(4)", "p12": "AR(12)"}
             crit_labels = [crit_display.get(c, c) for c in criteria_present]
@@ -161,7 +166,7 @@ def plot_msfe_heatmap(
                 annot=annot, fmt="", cmap=_CMAP_MSFE,
                 linewidths=0.5, linecolor="white", ax=ax,
                 annot_kws={"size": 12}, cbar=False,
-                yticklabels=show_ylabels, xticklabels=horizons, square=True,
+                yticklabels=show_ylabels, xticklabels=horizons, square=False,
                 **hm_extra,
             )
             sns.heatmap(color_df, **hm_kwargs)
@@ -169,17 +174,12 @@ def plot_msfe_heatmap(
 
             # only label axes on the edges.
             if idx // N_COLS == N_ROWS - 1 or idx + N_COLS >= len(var_types):
-                ax.set_xlabel("Horizon", fontsize=9)
+                ax.set_xlabel("Horizon", fontsize=14)
             else:
                 ax.set_xlabel("")
             ax.set_ylabel("")
-            ax.tick_params(axis="x", labelsize=9)
-            ax.tick_params(axis="y", labelsize=9, rotation=0)
-            if fp_tick is not None:
-                for lbl in ax.get_xticklabels():
-                    lbl.set_fontproperties(fp_tick)
-                for lbl in ax.get_yticklabels():
-                    lbl.set_fontproperties(fp_tick)
+            ax.tick_params(axis="x", labelsize=14)
+            ax.tick_params(axis="y", labelsize=14, rotation=0)
 
         # Hide any unused cells.
         for idx in range(len(var_types), N_COLS * N_ROWS):
@@ -275,64 +275,114 @@ def plot_forecast_vs_actual(
     plt.close()
 
 def plot_horizon_scatter(combined: pd.DataFrame, save_path: str | None = None) -> None:
-    # Rolling OOS MSFE ratios from combined_final.csv — the actual experiment results.
-    # Cross-series median per variable group per horizon, AIC lag selection only.
+    # Rolling OOS MSFE ratios from combined_final.csv -- the actual experiment results.
+    # One lean boxplot per lag rule per horizon (4 lag rules x 4 horizons = 16
+    # boxes), each built from that lag rule's 8 variable-group medians at that
+    # horizon. Dispersion is shown through the box/whiskers rather than
+    # individual points or a KDE-based violin, which would be unreliable at
+    # n=8. A black line tracks the overall mean (across all 4 lag rules and
+    # 8 groups) at each horizon, as in the previous version of this figure.
+    # Styled to match the other results boxplots: Computer Modern text at
+    # size 17, dark median line, diamond mean marker.
 
     df = combined.copy()
-    df = df[df["criterion"] == "aic"]
     df["var_type"] = df["series"].str.split("_", n=1).str[1]
-    agg = (
-        df.groupby(["var_type", "horizon"])["msfe_ratio"]
+    crit_label = {"aic": "AIC", "bic": "BIC", "p4": "AR(4)", "p12": "AR(12)"}
+    crit_color = {"aic": _OI_BLUE, "bic": _OI_VERMIL, "p4": _OI_GREEN, "p12": _OI_ORANGE}
+    order = [c for c in ["aic", "bic", "p4", "p12"] if c in df["criterion"].unique()]
+
+    group_median = (
+        df.groupby(["criterion", "var_type", "horizon"])["msfe_ratio"]
         .median()
         .reset_index()
     )
+    horizons = sorted(group_median["horizon"].unique())
+    # Overall average across the four lag rules and 8 groups at each horizon.
+    overall = group_median.groupby("horizon")["msfe_ratio"].mean().reset_index()
 
-    agg["Variable"] = agg["var_type"].map(lambda x: LABEL_VAR.get(x, x))
-    present_types = agg["var_type"].unique()
+    _rc = {"font.family": "cmr10",
+           "font.weight": "normal", "axes.titleweight": "normal",
+           "axes.labelweight": "normal", "mathtext.fontset": "cm",
+           "axes.unicode_minus": False, "axes.formatter.use_mathtext": True}
 
-    fig, ax = plt.subplots(figsize=(10, 5))
+    # Evenly spaced categorical slots for the horizons, so the four dodged
+    # boxes per horizon stay legible regardless of the (very unequal) gaps
+    # between the actual 3/6/12/24-month values.
+    n_crit  = len(order)
+    box_w   = 0.08
+    offsets = (np.arange(n_crit) - (n_crit - 1) / 2) * (box_w * 1.15)
 
-    for vt in _var_order(present_types):
-        label = LABEL_VAR.get(vt, vt)
-        sub   = agg[agg["var_type"] == vt]
-        color = PAL_VAR.get(vt, _OI_GREY)
-        # Faint connecting line: horizons are discrete, the line is only a visual guide.
-        ax.plot(
-            sub["horizon"], sub["msfe_ratio"],
-            color=color, marker=None, linewidth=1.8, alpha=0.3, label=label,
-        )
-        # Dots mark the actual (discrete) horizons where data exists.
-        ax.scatter(
-            sub["horizon"], sub["msfe_ratio"],
-            color=color, s=28, alpha=0.8, zorder=3,
-        )
+    with plt.rc_context(_rc):
+        fig, ax = plt.subplots(figsize=(12, 5.5))
 
-    # Mean of per-group medians across all variable groups per horizon
-    avg = agg.groupby("horizon")["msfe_ratio"].mean().reset_index()
-    ax.plot(
-        avg["horizon"], avg["msfe_ratio"],
-        color="black", marker=None, linewidth=1.8, alpha=0.3, label="Mean of group medians",
-    )
-    ax.scatter(
-        avg["horizon"], avg["msfe_ratio"],
-        color="black", s=28, alpha=0.8, zorder=3,
-    )
+        ax.axhline(1.0, linestyle="--", color=_DARK, linewidth=1, zorder=1)
 
-    ax.axhline(1.0, linestyle="--", color=_DARK, linewidth=1, label="Direct = Iterated")
-    ax.set_title("Rolling POOS Median MSFE Ratio by Variable Group — AIC Lag Selection", fontsize=11)
-    ax.set_xlabel("Horizon (months)", fontsize=11)
-   #ax.set_ylabel("MSFE Ratio (Direct / Iterated)", fontsize=11)
-    ax.set_xticks(sorted(agg["horizon"].unique()))
-    ax.grid(False)
-    # Legend outside on the right so up to 8 group lines stay unobscured.
-    ax.legend(fontsize=9, framealpha=0.8, loc="center left", bbox_to_anchor=(1.01, 0.5))
+        for ci, c in enumerate(order):
+            color = crit_color.get(c, _OI_GREY)
+            data, positions = [], []
+            for hi, h in enumerate(horizons):
+                vals = group_median.loc[
+                    (group_median["criterion"] == c) & (group_median["horizon"] == h),
+                    "msfe_ratio",
+                ].values
+                data.append(vals)
+                positions.append(hi + offsets[ci])
 
-    plt.tight_layout()
-    if save_path is not None:
-        os.makedirs(os.path.dirname(save_path), exist_ok=True)
-        fig.savefig(save_path, dpi=150, bbox_inches="tight")
-        print(f"Saved scatter plot to {save_path}")
-    plt.close()
+            bp = ax.boxplot(
+                data, positions=positions, widths=box_w, patch_artist=True, zorder=2,
+                medianprops=dict(color=_DARK, linewidth=1.4),
+                whiskerprops=dict(color=_DARK, linewidth=0.9),
+                capprops=dict(color=_DARK, linewidth=0.9),
+                flierprops=dict(marker="o", markersize=0, alpha=0),
+                showmeans=True,
+                meanprops=dict(marker="D", markerfacecolor=_DARK, markeredgecolor="white",
+                                markeredgewidth=0.6, markersize=5, zorder=4),
+            )
+            for patch in bp["boxes"]:
+                patch.set_facecolor(color)
+                patch.set_alpha(0.55)
+                patch.set_edgecolor(_DARK)
+                patch.set_linewidth(0.9)
+
+        # Overall mean across all 4 lag rules and 8 groups, tracked across horizons.
+        ax.plot(range(len(horizons)), overall["msfe_ratio"], color="black",
+                linestyle="--", linewidth=1.8, alpha=0.35, zorder=3)
+        ax.scatter(range(len(horizons)), overall["msfe_ratio"], color="black",
+                   s=48, edgecolor="white", linewidth=0.6, zorder=4)
+
+        ax.set_xlabel("Horizon (months)", fontsize=17)
+        ax.set_ylabel(r"Median MSFE Ratio $\widetilde{\mathcal{R}}_h$", fontsize=17)
+        ax.set_xticks(range(len(horizons)))
+        ax.set_xticklabels([str(h) for h in horizons])
+        ax.set_xlim(-0.6, len(horizons) - 0.4)
+        ax.tick_params(axis="both", labelsize=17)
+        ax.grid(axis="y", linewidth=0.5, alpha=0.5)
+        ax.grid(axis="x", visible=False)
+        ax.set_axisbelow(True)
+
+        # Legend below the axes: keeping it out of the plot area but not
+        # beside it holds the figure to the same width as the other results
+        # figures, so all of them print at the same text size.
+        handles = [mpatches.Patch(facecolor=crit_color.get(c, _OI_GREY), alpha=0.55,
+                                   edgecolor=_DARK, linewidth=0.9, label=crit_label.get(c, c))
+                   for c in order]
+        handles.append(mlines.Line2D([], [], color=_DARK, linewidth=1.4, label="Median"))
+        handles.append(mlines.Line2D([], [], marker="D", color="none", markerfacecolor=_DARK,
+                                     markeredgecolor="white", markeredgewidth=0.6,
+                                     markersize=5, label="Mean (per box)"))
+        handles.append(mlines.Line2D([], [], linestyle="none", marker="o",
+                                     markersize=9, markerfacecolor="black",
+                                     markeredgecolor="white", label="Overall mean"))
+        ax.legend(handles=handles, fontsize=14, framealpha=0.9,
+                  loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=4,
+                  frameon=True, handletextpad=0.5, columnspacing=1.4)
+
+        if save_path is not None:
+            os.makedirs(os.path.dirname(save_path), exist_ok=True)
+            fig.savefig(save_path, dpi=150, bbox_inches="tight")
+            print(f"saved horizon scatter to {save_path}")
+        plt.close()
+
 
 def plot_individual_ratios(combined: pd.DataFrame, save_path: str | None = None) -> None:
     # Per-series MSFE ratio heatmap: country × horizon, AIC only.
@@ -507,7 +557,7 @@ def plot_data_ranges(
 
 # ── internal helper ───────────────────────────────────────────────────────────
 _VAR_ORDER_LIST = [
-    "bond_yield", "cpi", "unemployment", "ip",
+    "unemployment", "cpi", "bond_yield", "ip",
     "retail", "ppi", "consumer_confidence", "exports",
 ]
 
@@ -563,7 +613,8 @@ if __name__ == "__main__":
     )
     plot_horizon_scatter(combined, save_path="results/plots/msfe_horizon_scatter.png")
     plot_individual_ratios(combined, save_path="results/plots/msfe_individual_ratios.png")
-    plot_lag_criterion_bars(combined, save_path="results/plots/msfe_lag_criterion_bars.png")
+    plot_lag_ratio_boxplots(df_factor_boot, save_path="results/plots/msfe_lag_boxplots.png")
+    plot_group_ratio_boxplots(df_factor_boot, save_path="results/plots/msfe_group_boxplots.png")
     plot_data_ranges(PROCESSED_DIR, save_path="results/plots/data_ranges.png")
 
     # Forecast vs actual — change these to regenerate any series/horizon/criterion.
@@ -594,3 +645,152 @@ if __name__ == "__main__":
         y_levels          = raw[SERIES].loc[g_start:g_end].values,
         save_path         = f"results/plots/forecast_vs_actual_{SERIES}_h{HORIZON}.png",
     )
+
+
+def plot_group_ratio_boxplots(
+    df_factor_boot: pd.DataFrame,
+    save_path: str | None = None,
+) -> None:
+    # One box per variable group over that group's 16 median MSFE ratios
+    # (4 lag rules x 4 horizons).  Groups are ordered by their mean ratio, but
+    # each keeps its own PAL_VAR colour, so the hue tracks the variable and not
+    # its rank.  The 16 points are overlaid because n=16 is small enough that
+    # the box alone would hide the spread.
+
+    df = df_factor_boot.copy()
+    order = (
+        df.groupby("var_type")["median_ratio_obs"].mean().sort_values().index.tolist()
+    )
+    data   = [df.loc[df["var_type"] == vt, "median_ratio_obs"].values for vt in order]
+    labels = [LABEL_VAR.get(vt, vt) for vt in order]
+
+    _rc = {"font.family": "cmr10",
+           "font.weight": "normal", "axes.titleweight": "normal",
+           "axes.labelweight": "normal", "mathtext.fontset": "cm",
+           "axes.unicode_minus": False, "axes.formatter.use_mathtext": True}
+
+    with plt.rc_context(_rc):
+        fig, ax = plt.subplots(figsize=(12, 5.5))
+
+        # Reference line first so the boxes sit on top of it.
+        ax.axhline(1.0, linestyle="--", color=_DARK, linewidth=1, zorder=1)
+
+        bp = ax.boxplot(
+            data, patch_artist=True, widths=0.55, zorder=2,
+            medianprops=dict(color=_DARK, linewidth=1.6),
+            whiskerprops=dict(color=_DARK, linewidth=1.0),
+            capprops=dict(color=_DARK, linewidth=1.0),
+            flierprops=dict(marker="o", markersize=0, alpha=0),   # points drawn below
+            showmeans=True,
+            meanprops=dict(marker="D", markerfacecolor=_DARK, markeredgecolor="white",
+                            markeredgewidth=0.8, markersize=7, zorder=5),
+        )
+        for patch, vt in zip(bp["boxes"], order):
+            patch.set_facecolor(PAL_VAR.get(vt, _OI_GREY))
+            patch.set_alpha(0.45)
+            patch.set_edgecolor(_DARK)
+            patch.set_linewidth(1.0)
+
+        # Overlay the individual 16 ratios with a little horizontal jitter.
+        rng = np.random.default_rng(0)
+        for i, (vals, vt) in enumerate(zip(data, order), start=1):
+            x = i + rng.uniform(-0.13, 0.13, size=len(vals))
+            ax.scatter(x, vals, s=48, color=PAL_VAR.get(vt, _OI_GREY),
+                       alpha=0.7, edgecolor="white", linewidth=0.6, zorder=3)
+
+        ax.set_xticks(range(1, len(order) + 1))
+        ax.set_xticklabels(labels, fontsize=17, rotation=90, va="top")
+        ax.set_ylabel(r"Median MSFE Ratio $\widetilde{\mathcal{R}}_h$", fontsize=17)
+        ax.tick_params(axis="y", labelsize=17)
+        ax.grid(axis="y", linewidth=0.5, alpha=0.5)
+        ax.grid(axis="x", visible=False)
+        ax.set_axisbelow(True)
+
+        ax.set_xlim(0.4, len(order) + 0.6)
+
+        # Legend distinguishing the box's median line from the overlaid mean marker.
+        legend_handles = [
+            mlines.Line2D([], [], color=_DARK, linewidth=1.6, label="Median"),
+            mlines.Line2D([], [], marker="D", color="none", markerfacecolor=_DARK,
+                          markeredgecolor="white", markeredgewidth=0.8, markersize=7,
+                          label="Mean"),
+        ]
+        ax.legend(handles=legend_handles, loc="upper left", fontsize=13, frameon=True)
+
+        if save_path is not None:
+            os.makedirs(os.path.dirname(save_path), exist_ok=True)
+            fig.savefig(save_path, dpi=150, bbox_inches="tight")
+            print(f"saved group ratio boxplots to {save_path}")
+        plt.close()
+
+
+def plot_lag_ratio_boxplots(
+    df_factor_boot: pd.DataFrame,
+    save_path: str | None = None,
+) -> None:
+    # One box per lag rule over that rule's 32 median MSFE ratios
+    # (8 variable groups x 4 horizons).  Same construction as
+    # plot_group_ratio_boxplots, but the lag rule is not colour-coded, so every
+    # box uses the single blue of the rest of the lag-selection figures.
+
+    df = df_factor_boot.copy()
+    crit_label = {"aic": "AIC", "bic": "BIC", "p4": "AR(4)", "p12": "AR(12)"}
+    order  = [c for c in ["aic", "bic", "p4", "p12"] if c in df["criterion"].unique()]
+    data   = [df.loc[df["criterion"] == c, "median_ratio_obs"].values for c in order]
+    labels = [crit_label.get(c, c) for c in order]
+
+    _rc = {"font.family": "cmr10",
+           "font.weight": "normal", "axes.titleweight": "normal",
+           "axes.labelweight": "normal", "mathtext.fontset": "cm",
+           "axes.unicode_minus": False, "axes.formatter.use_mathtext": True}
+
+    with plt.rc_context(_rc):
+        fig, ax = plt.subplots(figsize=(12, 5.5))
+
+        ax.axhline(1.0, linestyle="--", color=_DARK, linewidth=1, zorder=1)
+
+        bp = ax.boxplot(
+            data, patch_artist=True, widths=0.55, zorder=2,
+            medianprops=dict(color=_DARK, linewidth=1.6),
+            whiskerprops=dict(color=_DARK, linewidth=1.0),
+            capprops=dict(color=_DARK, linewidth=1.0),
+            flierprops=dict(marker="o", markersize=0, alpha=0),
+            showmeans=True,
+            meanprops=dict(marker="D", markerfacecolor=_DARK, markeredgecolor="white",
+                            markeredgewidth=0.8, markersize=7, zorder=5),
+        )
+        for patch in bp["boxes"]:
+            patch.set_facecolor(_BAR_BLUE)
+            patch.set_alpha(0.45)
+            patch.set_edgecolor(_DARK)
+            patch.set_linewidth(1.0)
+
+        rng = np.random.default_rng(0)
+        for i, vals in enumerate(data, start=1):
+            x = i + rng.uniform(-0.13, 0.13, size=len(vals))
+            ax.scatter(x, vals, s=48, color=_BAR_BLUE,
+                       alpha=0.7, edgecolor="white", linewidth=0.6, zorder=3)
+
+        ax.set_xticks(range(1, len(order) + 1))
+        ax.set_xticklabels(labels, fontsize=17, rotation=90, va="top")
+        ax.set_ylabel(r"Median MSFE Ratio $\widetilde{\mathcal{R}}_h$", fontsize=17)
+        ax.tick_params(axis="y", labelsize=17)
+        ax.grid(axis="y", linewidth=0.5, alpha=0.5)
+        ax.grid(axis="x", visible=False)
+        ax.set_axisbelow(True)
+        ax.set_xlim(0.4, len(order) + 0.6)
+
+        # Legend distinguishing the box's median line from the overlaid mean marker.
+        legend_handles = [
+            mlines.Line2D([], [], color=_DARK, linewidth=1.6, label="Median"),
+            mlines.Line2D([], [], marker="D", color="none", markerfacecolor=_DARK,
+                          markeredgecolor="white", markeredgewidth=0.8, markersize=7,
+                          label="Mean"),
+        ]
+        ax.legend(handles=legend_handles, loc="upper left", fontsize=13, frameon=True)
+
+        if save_path is not None:
+            os.makedirs(os.path.dirname(save_path), exist_ok=True)
+            fig.savefig(save_path, dpi=150, bbox_inches="tight")
+            print(f"saved lag ratio boxplots to {save_path}")
+        plt.close()

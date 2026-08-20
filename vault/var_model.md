@@ -1,4 +1,6 @@
-#decision
+#decision #tobeincluded
+
+The whole design rationale below is absent from `thesis.tex`: the pair-selection scheme (Phillips vs random), the rejected alternatives, and the argument for why random pairs are informative as a baseline.
 
 extending [[ARForecaster]] (univariate) to a bivariate VAR, following [[MSW]]'s own extension from univariate AR to bivariate VAR forecasts.
 

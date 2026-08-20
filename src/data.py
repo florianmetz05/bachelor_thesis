@@ -222,6 +222,9 @@ EXCLUDED_SERIES = {
     # no data for lithuania and latvia
     "luxembourg_exports",
     "poland_exports",
+
+    "ireland_cpi",  # quarterly, not monthly, from 1967-1975 (71 missing months within the group window)
+    "latvia_consumer_confidence",  # 13-month gap in survey coverage, 2000-04 to 2001-04
 }
 
 # creates the folder data

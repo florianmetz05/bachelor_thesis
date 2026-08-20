@@ -21,16 +21,12 @@ _RUN_START = time.perf_counter()  # reported at the very end of the script
 PROCESSED_DIR    = "data"
 HORIZONS         = [3, 6, 12, 24]         # forecast horizons in months
 N_TRAIN          = 120                    # initial training window in months (MSW use 120)
-N_BOOT           = 50                     # bootstrap replications
-N_PAIRS          = 50                     # bivariate VAR pairs drawn (MSW draw 2000 from 170 series)
+N_BOOT           = 1000                   # bootstrap replications
+N_PAIRS          = 2000                   # bivariate VAR pairs drawn (MSW draw 2000 from 170 series)
 PAIR_SEED        = 42                     # fixes WHICH pairs are drawn — keep stable across runs
 REUSE_BOOTSTRAP  = False                  # set to False to recompute the bootstrap
 DATA_END         = "2019-12"              # truncate all series here to exclude COVID
 
-# Which halves of the analysis to run. Both are expensive; the VAR side more so,
-# since the iterated model estimates a full system per pair and every pair is
-# evaluated twice (once per target column). Toggle to iterate on one side
-# without recomputing the other.
 RUN_UNIVARIATE   = True
 RUN_VAR          = True
 

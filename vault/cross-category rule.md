@@ -1,3 +1,7 @@
+#tobeincluded
+
+Pair selection is not described in `thesis.tex` at all — the VAR subsection defines the model but never says which pairs are formed or why.
+
 [[MSW]]'s one structural restriction on pair selection: bivariate VAR pairs are always drawn ACROSS series categories, never within — two series of the same kind are never paired.
 
 Implemented in `random_pairs()` ([[pairs.py]]) as a rejection-sampling filter:

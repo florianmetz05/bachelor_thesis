@@ -1,5 +1,4 @@
 import os
-import glob
 import textwrap
 from pathlib import Path
 import numpy as np
@@ -9,26 +8,20 @@ import matplotlib.colors as mcolors
 import matplotlib.dates as mdates
 import matplotlib.patches as mpatches
 import matplotlib.lines as mlines
-import matplotlib.font_manager as fm
 import seaborn as sns
 
-# LM Roman's small-text optical size (8pt design): thicker strokes than a
-# scaled-down 10pt face, matching how LaTeX itself sets footnote-sized text.
-def _find_font(*filenames: str) -> str | None:
-    for fname in filenames:
-        hits = glob.glob(f"/usr/share/texmf/**/{fname}", recursive=True)
-        if hits:
-            return hits[0]
-    return None
-
-_LM_ROMAN_8_BOLD = _find_font("lmroman8-bold.otf")
+# plot_data_ranges used to set its labels in a bold LM Roman loaded from the
+# system TeX tree; it now shares the Computer Modern rc of every other figure,
+# so the font lookup and its glob/font_manager imports are gone.
 
 try:
-    from src.data import EXCLUDED_SERIES
+    from src.data import EXCLUDED_SERIES, LOG_VAR_TYPES
 except ModuleNotFoundError:
     import sys
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from src.data import EXCLUDED_SERIES
+    from src.data import EXCLUDED_SERIES, LOG_VAR_TYPES
+
+from statsmodels.tsa.stattools import adfuller
 
 # define color palette
 _OI_ORANGE = "#E69F00"
@@ -65,6 +58,115 @@ LABEL_VAR = {
     "consumer_confidence": "Consumer Confidence",
     "exports":             "ln(Exports)",
 }
+
+
+def _darken(hex_color: str, factor: float = 0.68) -> str:
+    # Scale a colour's RGB channels toward black, keeping its hue.
+    r, g, b = mcolors.to_rgb(hex_color)
+    return mcolors.to_hex((r * factor, g * factor, b * factor))
+
+
+def _lighten(hex_color: str, amount: float = 0.72) -> str:
+    # Blend a colour toward white, keeping its hue; amount is the share of the
+    # way to white. Used for the excluded series in plot_data_ranges, which read
+    # as a faded version of their own variable group rather than as a separate
+    # grey category.
+    r, g, b = mcolors.to_rgb(hex_color)
+    return mcolors.to_hex(tuple(ch + (1.0 - ch) * amount for ch in (r, g, b)))
+
+
+# Lag rules carry their own colour family, used consistently in every figure
+# that splits by lag rule. PAL_VAR already allocates all eight Okabe-Ito hues to
+# the variable groups, so rather than reusing those hues at full strength (which
+# would make "blue" mean bond yields in one figure and AIC in the next) the lag
+# rules take four of them at a systematically lower luminance. Same palette,
+# deeper shade, so the two encodings stay visually separable across the results
+# section.
+PAL_CRIT = {
+    "aic":  _darken(_OI_BLUE),      # navy
+    "bic":  _darken(_OI_VERMIL),    # brown
+    "p4":   _darken(_OI_GREEN),     # deep teal
+    "p12":  _darken(_OI_PURPLE),    # plum
+}
+
+LABEL_CRIT = {"aic": "AIC", "bic": "BIC", "p4": "AR(4)", "p12": "AR(12)"}
+
+CRIT_ORDER = ["aic", "bic", "p4", "p12"]
+
+# Default whisker convention in this module: the whiskers are drawn at the 10th
+# and 90th percentile of each box's sample rather than at matplotlib's default
+# 1.5*IQR Tukey fence. MSW summarise their own MSFE-ratio distributions by the
+# 10th-90th percentile spread (their Tables 1-6), so this makes the figures
+# report the same dispersion statistic the paper does instead of mixing two
+# conventions. It also suits the raw pair-level VAR ratios, which are bounded
+# below at zero and strongly right-skewed, a shape the symmetric Tukey fence is
+# a poor fit for. Passed as `whis` to every ax.boxplot call.
+_WHIS = (10, 90)
+
+# ── On-page text sizing ───────────────────────────────────────────────────────
+# thesis.tex sets A4 (21 cm) with 4 cm and 2 cm margins, so the text block is
+# 15 cm wide, and every figure is included at width=\textwidth.  A figure saved
+# W inches wide is therefore scaled by TEXTWIDTH_IN / W on the page, and text
+# set at F points lands there at F * TEXTWIDTH_IN / W.  Matching the caption
+# font means solving F = CAPTION_PT * W / TEXTWIDTH_IN, which is what
+# _fit_text_to_caption below does — so the figures need no hand-tuned sizes and
+# stay matched if the page geometry or a figure's dimensions change.
+TEXTWIDTH_IN = (21.0 - 4.0 - 2.0) / 2.54
+# \small at the document's 12pt base, i.e. the size set by the caption package.
+CAPTION_PT   = 10.95
+# Nominal size of the figures' primary text (axis labels and tick labels).
+# Everything else keeps its ratio to this, so legends stay proportionally
+# smaller rather than being flattened to a single size.
+BASE_PT      = 17.0
+# pad_inches used alongside bbox_inches="tight"; counted into the saved width.
+_SAVE_PAD_IN = 0.05
+
+
+def _figure_texts(fig) -> list:
+    # Every text artist whose size should scale with the figure.
+    out = list(fig.texts)
+    for ax in fig.get_axes():
+        out += [ax.title, ax.xaxis.label, ax.yaxis.label]
+        out += list(ax.get_xticklabels()) + list(ax.get_yticklabels())
+        out += list(ax.texts)
+        legends = [ax.get_legend()] if ax.get_legend() is not None else []
+        for leg in legends:
+            out += list(leg.get_texts())
+            if leg.get_title() is not None:
+                out.append(leg.get_title())
+    for leg in getattr(fig, "legends", []):
+        out += list(leg.get_texts())
+        if leg.get_title() is not None:
+            out.append(leg.get_title())
+    return [t for t in out if t is not None]
+
+
+def _fit_text_to_caption(fig, base_pt: float = BASE_PT,
+                         target_pt: float = CAPTION_PT) -> float:
+    # Scale every text artist by one common factor, so that text nominally set
+    # at base_pt renders at target_pt once the figure is placed at \textwidth.
+    #
+    # The saved width is not figsize: savefig crops to content, and the crop
+    # depends on how large the text is, so the factor and the width define each
+    # other.  Solved by iteration from the measured tight bbox; it settles in
+    # two or three passes as long as the text is not what sets the figure width
+    # (which is why the wide figures keep their legends narrower than the axes).
+    texts = _figure_texts(fig)
+    orig  = [t.get_fontsize() for t in texts]
+    k = 1.0
+    for _ in range(6):
+        for t, s0 in zip(texts, orig):
+            t.set_fontsize(s0 * k)
+        fig.canvas.draw()
+        w = fig.get_tightbbox(fig.canvas.get_renderer()).width + 2 * _SAVE_PAD_IN
+        k_new = (target_pt / base_pt) * (w / TEXTWIDTH_IN)
+        if abs(k_new - k) <= 0.005:
+            k = k_new
+            break
+        k = k_new
+    for t, s0 in zip(texts, orig):
+        t.set_fontsize(s0 * k)
+    return k
 
 # heatmap: red = p ≤ 0.05 (reject null), blue = p > 0.05 (fail to reject).
 _CMAP_MSFE = mcolors.ListedColormap(["#E8A0A0", "#A0BCE8"])   # binary: sig / not-sig
@@ -287,9 +389,9 @@ def plot_horizon_scatter(combined: pd.DataFrame, save_path: str | None = None) -
 
     df = combined.copy()
     df["var_type"] = df["series"].str.split("_", n=1).str[1]
-    crit_label = {"aic": "AIC", "bic": "BIC", "p4": "AR(4)", "p12": "AR(12)"}
-    crit_color = {"aic": _OI_BLUE, "bic": _OI_VERMIL, "p4": _OI_GREEN, "p12": _OI_ORANGE}
-    order = [c for c in ["aic", "bic", "p4", "p12"] if c in df["criterion"].unique()]
+    crit_label = LABEL_CRIT
+    crit_color = PAL_CRIT
+    order = [c for c in CRIT_ORDER if c in df["criterion"].unique()]
 
     group_median = (
         df.groupby(["criterion", "var_type", "horizon"])["msfe_ratio"]
@@ -309,7 +411,9 @@ def plot_horizon_scatter(combined: pd.DataFrame, save_path: str | None = None) -
     # boxes per horizon stay legible regardless of the (very unequal) gaps
     # between the actual 3/6/12/24-month values.
     n_crit  = len(order)
-    box_w   = 0.08
+    # Same box width as plot_var_horizon_boxplots, so the univariate and
+    # bivariate horizon figures read as a matched pair.
+    box_w   = 0.16
     offsets = (np.arange(n_crit) - (n_crit - 1) / 2) * (box_w * 1.15)
 
     with plt.rc_context(_rc):
@@ -330,6 +434,7 @@ def plot_horizon_scatter(combined: pd.DataFrame, save_path: str | None = None) -
 
             bp = ax.boxplot(
                 data, positions=positions, widths=box_w, patch_artist=True, zorder=2,
+                whis=_WHIS,
                 medianprops=dict(color=_DARK, linewidth=1.4),
                 whiskerprops=dict(color=_DARK, linewidth=0.9),
                 capprops=dict(color=_DARK, linewidth=0.9),
@@ -379,7 +484,9 @@ def plot_horizon_scatter(combined: pd.DataFrame, save_path: str | None = None) -
 
         if save_path is not None:
             os.makedirs(os.path.dirname(save_path), exist_ok=True)
-            fig.savefig(save_path, dpi=150, bbox_inches="tight")
+            _fit_text_to_caption(fig)
+            fig.savefig(save_path, dpi=150, bbox_inches="tight",
+                        pad_inches=_SAVE_PAD_IN)
             print(f"saved horizon scatter to {save_path}")
         plt.close()
 
@@ -430,10 +537,16 @@ def plot_individual_ratios(combined: pd.DataFrame, save_path: str | None = None)
 def plot_data_ranges(
     data_dir: str | Path = "data",
     save_path: str | None = None,
+    groups: "list[str] | None" = None,
 ) -> None:
-    # 8-panel horizontal bar chart showing data availability per country,
-    # one panel per variable group.  Each group uses its Okabe-Ito colour.
-    # Grey bars = excluded from analysis.  Dashed red lines = analysis window.
+    # Horizontal bar chart showing data availability per country, one panel per
+    # variable group.  Each group uses its Okabe-Ito colour.  Grey bars =
+    # excluded from analysis.  Dashed red lines = analysis window.
+    #
+    # groups=None draws all eight in a 4x2 grid (the appendix overview).  Pass a
+    # subset of variable-group suffixes, e.g. ["cpi"], to draw only those; the
+    # grid and figure size adapt while the per-panel proportions stay identical,
+    # so a one-group figure is the same panel at the same aspect ratio.
 
     data_dir   = Path(data_dir)
     CUTOFF     = pd.Timestamp("2026-06-01")
@@ -449,6 +562,13 @@ def plot_data_ranges(
         ("consumer_confidence", "Consumer Confidence"),
         ("exports",             "ln(Exports)"),
     ]
+
+    if groups is not None:
+        wanted = list(groups)
+        unknown = [g for g in wanted if g not in dict(VARIABLE_GROUPS)]
+        if unknown:
+            raise ValueError(f"unknown variable group(s): {unknown}")
+        VARIABLE_GROUPS = [(s, l) for s, l in VARIABLE_GROUPS if s in wanted]
 
     # Series with no FRED data that should still appear as labelled placeholders.
     NO_DATA_PLACEHOLDERS: dict[str, list[str]] = {
@@ -486,15 +606,24 @@ def plot_data_ranges(
             return pd.DataFrame(columns=["country", "name", "start", "end", "excluded"])
         return pd.DataFrame(records).sort_values("country", ascending=False)
 
-    _rc = {"font.family": "serif", "font.serif": ["Latin Modern Roman"],
-           "font.weight": "bold", "axes.titleweight": "bold",
-           "axes.labelweight": "bold"}
-    fp_x   = fm.FontProperties(fname=_LM_ROMAN_8_BOLD, size=11) if _LM_ROMAN_8_BOLD else None
-    fp_y   = fm.FontProperties(fname=_LM_ROMAN_8_BOLD, size=13) if _LM_ROMAN_8_BOLD else None
-    fp_leg = fm.FontProperties(fname=_LM_ROMAN_8_BOLD, size=14) if _LM_ROMAN_8_BOLD else None
+    # Same Computer Modern face and weight as every other figure in the module,
+    # so the country labels here are set in the type the boxplots use rather
+    # than in a bold LM Roman of their own.
+    _rc = _VAR_RC
+
+    n_panels = len(VARIABLE_GROUPS)
+    single   = n_panels == 1
+    n_cols   = 2 if n_panels > 1 else 1
+    n_rows   = -(-n_panels // n_cols)
+    # 10.9 x 5.0 in per panel across the grid.  A lone panel is given 30% more
+    # height, since its country labels are set at full size rather than shrunk
+    # to grid scale and would otherwise crowd against each other.
+    panel_h  = 5.0 if n_panels > 1 else 6.5
 
     with plt.rc_context(_rc):
-        fig, axes = plt.subplots(4, 2, figsize=(21.8, 20))
+        fig, axes = plt.subplots(n_rows, n_cols,
+                                 figsize=(10.9 * n_cols, panel_h * n_rows),
+                                 squeeze=False)
         axes = axes.flatten()
 
         for ax, (suffix, label) in zip(axes, VARIABLE_GROUPS):
@@ -507,11 +636,13 @@ def plot_data_ranges(
                     ax.barh(row["country"], left=pd.Timestamp("1950-01-01"),
                             width=pd.Timedelta(0), height=0.6, alpha=0)
                     continue
-                c = "#cccccc" if row["excluded"] else color
-                a = 0.45     if row["excluded"] else 0.9
+                # Excluded series take a pale tint of the group's own colour
+                # rather than grey, which would collide with the grey training
+                # window band behind them.
+                c = _lighten(color) if row["excluded"] else color
                 ax.barh(row["country"], left=row["start"],
                         width=row["end"] - row["start"],
-                        height=0.6, color=c, alpha=a)
+                        height=0.6, color=c, alpha=0.9)
 
             included = df[~df["excluded"]]
             if not included.empty:
@@ -524,42 +655,227 @@ def plot_data_ranges(
             ax.axvline(WINDOW_END, color="#e63946", linewidth=1.2,
                        linestyle="--", zorder=5)
 
-            ax.set_title(label, fontsize=17)
+            # A lone panel is set at BASE_PT like the boxplots, so that the fit
+            # below lands it on the caption size. The 4x2 grid is not: eight
+            # panels squeezed into one \textwidth leaves each about 3 in wide on
+            # the page, and caption-size text there overruns the country labels.
+            # It keeps its own smaller sizes and skips the fit accordingly.
+            ax.set_title(label, fontsize=BASE_PT if single else 17)
             ax.set_xlim(pd.Timestamp("1950-01-01"), pd.Timestamp("2026-01-01"))
             ax.xaxis.set_major_locator(mdates.YearLocator(10))
             ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
-            ax.tick_params(axis="x", labelsize=11)
-            ax.tick_params(axis="y", labelsize=13)
-            if fp_x is not None:
-                for lbl in ax.get_xticklabels():
-                    lbl.set_fontproperties(fp_x)
-                for lbl in ax.get_yticklabels():
-                    lbl.set_fontproperties(fp_y)
+            ax.tick_params(axis="x", labelsize=BASE_PT if single else 11)
+            ax.tick_params(axis="y", labelsize=BASE_PT if single else 13)
 
-        included_patch  = mpatches.Patch(color=_OI_BLUE, alpha=0.9, label="Included in analysis")
-        excluded_patch  = mpatches.Patch(color="#cccccc", alpha=0.5, label="Excluded from analysis")
+        # Blank out any grid cell left over from an odd-sized subset.
+        for ax in axes[n_panels:]:
+            ax.set_visible(False)
+
+        # With one panel the legend swatch takes that group's own colour, so it
+        # matches the bars beside it; across the full grid the colour varies by
+        # panel and a single neutral swatch is the only honest choice.
+        inc_color = (PAL_VAR.get(VARIABLE_GROUPS[0][0], _OI_BLUE)
+                     if n_panels == 1 else _OI_BLUE)
+        included_patch  = mpatches.Patch(color=inc_color, alpha=0.9, label="Included in analysis")
+        excluded_patch  = mpatches.Patch(color=_lighten(inc_color), alpha=0.9,
+                                         label="Excluded from analysis")
         window_line     = mlines.Line2D([], [], color="#e63946", linewidth=1.2,
                                         linestyle="--", label="Analysis window (start / end)")
         training_patch  = mpatches.Patch(color="grey", alpha=0.15, label="Training window (120 months)")
+        # A single panel takes a two-column legend. Laid out in four columns it
+        # is wider than the axes, and since savefig crops to content that would
+        # make the legend, not the chart, set the figure width — the chart would
+        # then not span the full text width once included at \textwidth.
+        #
+        # Offsets are given in inches and converted, so the gap below the axes
+        # stays visually constant instead of scaling with the figure. The
+        # two-column legend is twice as tall, so it needs to sit correspondingly
+        # lower to clear the tick labels.
+        fig_h   = panel_h * n_rows
+        wide    = n_panels > 1
+        reserve = (0.60 if wide else 0.15) / fig_h
+        below   = (0.80 if wide else 0.85) / fig_h
         fig.legend(
             handles=[included_patch, excluded_patch, window_line, training_patch],
-            loc="lower center", ncol=4, bbox_to_anchor=(0.5, -0.04),
-            prop=fp_leg if fp_leg is not None else {"size": 14},
+            loc="lower center", ncol=(4 if wide else 2),
+            bbox_to_anchor=(0.5, -below),
+            prop={"size": 13 if single else 14},
         )
-        plt.tight_layout(rect=[0, 0.03, 1, 1])
+        plt.tight_layout(rect=[0, reserve, 1, 1])
 
         if save_path is not None:
             os.makedirs(os.path.dirname(save_path), exist_ok=True)
-            fig.savefig(save_path, dpi=300, bbox_inches="tight")
+            if single:
+                _fit_text_to_caption(fig)
+            fig.savefig(save_path, dpi=300, bbox_inches="tight",
+                        pad_inches=_SAVE_PAD_IN)
             print(f"Saved data ranges plot to {save_path}")
         plt.close()
 
 
-# ── internal helper ───────────────────────────────────────────────────────────
 _VAR_ORDER_LIST = [
     "unemployment", "cpi", "bond_yield", "ip",
     "retail", "ppi", "consumer_confidence", "exports",
 ]
+
+
+def _series_integration_order(y: "np.ndarray", log: bool, significance: float = 0.05) -> int:
+    # Same rule as data.make_stationary (log candidate groups, then ADF up to
+    # twice), applied here to each series' own full raw history rather than a
+    # common cross-country window -- this heatmap covers excluded series too,
+    # which were never run through the group-window step main.py applies
+    # before make_stationary. A handful of the "level" groups' non-Western
+    # codes are already growth rates (e.g. latvia_ip, lithuania_ip can go
+    # negative), so the log step is skipped for any series it would make
+    # non-finite rather than forcing it and crashing the ADF test.
+    y = np.asarray(y, dtype=float)
+    if log and np.all(y > 0):
+        y = np.log(y)
+    d = 0
+    while d < 2 and adfuller(y, autolag="AIC")[1] >= significance:
+        y = np.diff(y)
+        d += 1
+    return d
+
+
+def plot_data_availability_heatmap(data_dir: str = "data", save_path: str | None = None) -> None:
+    # Overview heatmap of every country x variable-group combination (17
+    # countries x 8 groups = 136 possible series, 132 of which exist on
+    # FRED). Two colours only, so the cell colour carries one meaning:
+    # _BAR_BLUE (the same blue plot_msfe_heatmap uses) = included in the
+    # analysis, grey = in EXCLUDED_SERIES, and the four combinations FRED
+    # has no series for at all are left plain white. Each present cell
+    # states the series' integration order I(d) and the date of its first
+    # observation, so the figure doubles as the appendix's
+    # data-availability reference.
+    data_dir = Path(data_dir)
+
+    records: dict[tuple[str, str], dict] = {}
+    countries: set[str] = set()
+    for f in sorted(data_dir.glob("*.csv")):
+        name = f.stem
+        for vg in _VAR_ORDER_LIST:
+            suffix = f"_{vg}"
+            if name.endswith(suffix):
+                country = name[: -len(suffix)]
+                break
+        else:
+            continue  # not one of the eight known variable groups
+        countries.add(country)
+        df = pd.read_csv(f, parse_dates=["observation_date"])
+        y = df[df.columns[1]].to_numpy(dtype=float)
+        records[(country, vg)] = {
+            "name":     name,
+            "order":    _series_integration_order(y, vg in LOG_VAR_TYPES),
+            "start":    df["observation_date"].min(),
+            "excluded": name in EXCLUDED_SERIES,
+        }
+
+    countries = sorted(countries)
+    n_rows, n_cols = len(countries), len(_VAR_ORDER_LIST)
+
+    # Missing combinations stay plain white and carry no annotation; the
+    # legend names them, and an empty cell already reads as absent. They are
+    # tracked separately only to skip their annotation -- nothing is drawn
+    # for them at all, so the two vertically adjacent pairs (Latvia and
+    # Lithuania, in PPI and in Exports) merge into one white block, which is
+    # the honest reading: neither country has either series.
+    # Excluded cells take a pale tint of the same blue used for included
+    # cells (the convention plot_data_ranges also uses for its excluded
+    # bars), rather than a neutral grey -- that grey read as a third,
+    # unrelated colour category next to the blue/white scheme instead of a
+    # faded version of "included".
+    _EXCLUDED_COLOR = _lighten(_BAR_BLUE)
+
+    rgb     = np.ones((n_rows, n_cols, 3))
+    annot   = np.full((n_rows, n_cols), "", dtype=object)
+    missing = np.zeros((n_rows, n_cols), dtype=bool)
+    for i, country in enumerate(countries):
+        for j, vg in enumerate(_VAR_ORDER_LIST):
+            rec = records.get((country, vg))
+            if rec is None:
+                missing[i, j] = True
+                continue
+            rgb[i, j] = mcolors.to_rgb(_EXCLUDED_COLOR if rec["excluded"] else _BAR_BLUE)
+            annot[i, j] = f"I({rec['order']})\n{rec['start']:%Y-%m}"
+
+    _rc = _VAR_RC
+    with plt.rc_context(_rc):
+        # Cells are not forced square; the figure is sized so the saved image
+        # comes out at roughly the same aspect ratio as msfe_heatmap.png, so
+        # the two heatmaps sit at a comparable size on the page.
+        fig, ax = plt.subplots(figsize=(9.6, 12.4))
+        ax.imshow(rgb, aspect="auto", interpolation="none")
+
+        # Column/row labels are this figure's primary text (there is no title
+        # or axis label competing for that role), so they are authored at
+        # BASE_PT like the single-panel figures' titles and left for
+        # _fit_text_to_caption below to bring down to caption size once the
+        # figure is placed at \textwidth. Cell annotations and the legend are
+        # set proportionally smaller, at the same ratio to BASE_PT that they
+        # previously held to the old 13pt label size, so the fit rescales the
+        # whole figure without changing its internal balance.
+        ax.set_xticks(range(n_cols))
+        ax.set_xticklabels([LABEL_VAR[vg] for vg in _VAR_ORDER_LIST],
+                            fontsize=BASE_PT, rotation=25, ha="left")
+        ax.xaxis.tick_top()
+        ax.set_yticks(range(n_rows))
+        ax.set_yticklabels([c.replace("_", " ").title() for c in countries], fontsize=BASE_PT)
+        # length=0 drops the tick marks themselves -- with tick_top() moving
+        # the column labels above the grid, those marks read as a second,
+        # redundant grid sitting above the heatmap proper.
+        ax.tick_params(which="major", bottom=False, left=False, top=False, length=0)
+
+        for i in range(n_rows):
+            for j in range(n_cols):
+                if missing[i, j]:
+                    continue
+                ax.text(j, i, annot[i, j], ha="center", va="center",
+                        fontsize=8.5 / 13 * BASE_PT * 1.1, color=_DARK, linespacing=1.6)
+
+        # sns.set_theme(style="whitegrid") is applied module-wide, so the axes
+        # arrive with a major grid enabled at the tick positions -- i.e. down
+        # the middle of every cell, drawn over the image. Off explicitly (as
+        # plot_msfe_heatmap does) before turning on the minor grid, which is
+        # the one that belongs here: it falls between cells, not through them.
+        ax.grid(False, which="major")
+        ax.set_xticks(np.arange(-0.5, n_cols, 1), minor=True)
+        ax.set_yticks(np.arange(-0.5, n_rows, 1), minor=True)
+        ax.grid(which="minor", color="white", linewidth=2.0)
+        ax.tick_params(which="minor", bottom=False, left=False, top=False, length=0)
+        for spine in ax.spines.values():
+            spine.set_visible(False)
+
+        included_patch = mpatches.Patch(facecolor=_BAR_BLUE, label="Included in analysis")
+        excluded_patch = mpatches.Patch(facecolor=_EXCLUDED_COLOR, label="Excluded from analysis")
+        # The swatch keeps a hairline edge the cells themselves no longer have,
+        # since a white patch on a white legend is otherwise invisible.
+        missing_patch  = mpatches.Patch(facecolor="white", edgecolor="#bbbbbb",
+                                        linewidth=0.8, label="No series available")
+        # ax.legend (not fig.legend) so bbox_to_anchor is in axes fraction and
+        # the legend sits right under the grid regardless of how much room
+        # tight_layout reserves above the axes for the rotated column labels
+        # -- with a fig-level legend that margin left a large blank gap once
+        # the square-cell figure became tall and narrow.
+        ax.legend(handles=[included_patch, excluded_patch, missing_patch],
+                  loc="upper center", ncol=3, bbox_to_anchor=(0.5, -0.02),
+                  frameon=False, fontsize=12 / 13 * BASE_PT)
+
+        plt.tight_layout()
+        if save_path is not None:
+            os.makedirs(os.path.dirname(save_path), exist_ok=True)
+            # Rescale every text artist so the column/row labels (this
+            # figure's primary text, set to BASE_PT above) land at the
+            # caption's own size once the figure is placed at \textwidth in
+            # the thesis -- same convention plot_data_ranges uses for its
+            # single-panel figure.
+            _fit_text_to_caption(fig)
+            fig.savefig(save_path, dpi=200, bbox_inches="tight", pad_inches=_SAVE_PAD_IN)
+            print(f"Saved data availability heatmap to {save_path}")
+        plt.close()
+
+
+# ── internal helper ───────────────────────────────────────────────────────────
 
 def _var_order(var_types) -> list[str]:
     # Return var_types sorted by the canonical PAL_VAR order.
@@ -616,6 +932,10 @@ if __name__ == "__main__":
     plot_lag_ratio_boxplots(df_factor_boot, save_path="results/plots/msfe_lag_boxplots.png")
     plot_group_ratio_boxplots(df_factor_boot, save_path="results/plots/msfe_group_boxplots.png")
     plot_data_ranges(PROCESSED_DIR, save_path="results/plots/data_ranges.png")
+    # CPI-only cut used as the worked example in the appendix; the full grid
+    # above is kept for reference but is no longer included in the thesis.
+    plot_data_ranges(PROCESSED_DIR, save_path="results/plots/data_ranges_cpi.png",
+                     groups=["cpi"])
 
     # Forecast vs actual — change these to regenerate any series/horizon/criterion.
     import joblib
@@ -676,7 +996,7 @@ def plot_group_ratio_boxplots(
         ax.axhline(1.0, linestyle="--", color=_DARK, linewidth=1, zorder=1)
 
         bp = ax.boxplot(
-            data, patch_artist=True, widths=0.55, zorder=2,
+            data, patch_artist=True, widths=0.55, zorder=2, whis=_WHIS,
             medianprops=dict(color=_DARK, linewidth=1.6),
             whiskerprops=dict(color=_DARK, linewidth=1.0),
             capprops=dict(color=_DARK, linewidth=1.0),
@@ -719,7 +1039,9 @@ def plot_group_ratio_boxplots(
 
         if save_path is not None:
             os.makedirs(os.path.dirname(save_path), exist_ok=True)
-            fig.savefig(save_path, dpi=150, bbox_inches="tight")
+            _fit_text_to_caption(fig)
+            fig.savefig(save_path, dpi=150, bbox_inches="tight",
+                        pad_inches=_SAVE_PAD_IN)
             print(f"saved group ratio boxplots to {save_path}")
         plt.close()
 
@@ -730,14 +1052,13 @@ def plot_lag_ratio_boxplots(
 ) -> None:
     # One box per lag rule over that rule's 32 median MSFE ratios
     # (8 variable groups x 4 horizons).  Same construction as
-    # plot_group_ratio_boxplots, but the lag rule is not colour-coded, so every
-    # box uses the single blue of the rest of the lag-selection figures.
+    # plot_group_ratio_boxplots, with each box carrying its lag rule's PAL_CRIT
+    # colour so the lag-rule encoding is identical across every figure.
 
     df = df_factor_boot.copy()
-    crit_label = {"aic": "AIC", "bic": "BIC", "p4": "AR(4)", "p12": "AR(12)"}
-    order  = [c for c in ["aic", "bic", "p4", "p12"] if c in df["criterion"].unique()]
+    order  = [c for c in CRIT_ORDER if c in df["criterion"].unique()]
     data   = [df.loc[df["criterion"] == c, "median_ratio_obs"].values for c in order]
-    labels = [crit_label.get(c, c) for c in order]
+    labels = [LABEL_CRIT.get(c, c) for c in order]
 
     _rc = {"font.family": "cmr10",
            "font.weight": "normal", "axes.titleweight": "normal",
@@ -750,7 +1071,7 @@ def plot_lag_ratio_boxplots(
         ax.axhline(1.0, linestyle="--", color=_DARK, linewidth=1, zorder=1)
 
         bp = ax.boxplot(
-            data, patch_artist=True, widths=0.55, zorder=2,
+            data, patch_artist=True, widths=0.55, zorder=2, whis=_WHIS,
             medianprops=dict(color=_DARK, linewidth=1.6),
             whiskerprops=dict(color=_DARK, linewidth=1.0),
             capprops=dict(color=_DARK, linewidth=1.0),
@@ -759,16 +1080,16 @@ def plot_lag_ratio_boxplots(
             meanprops=dict(marker="D", markerfacecolor=_DARK, markeredgecolor="white",
                             markeredgewidth=0.8, markersize=7, zorder=5),
         )
-        for patch in bp["boxes"]:
-            patch.set_facecolor(_BAR_BLUE)
+        for patch, c in zip(bp["boxes"], order):
+            patch.set_facecolor(PAL_CRIT.get(c, _OI_GREY))
             patch.set_alpha(0.45)
             patch.set_edgecolor(_DARK)
             patch.set_linewidth(1.0)
 
         rng = np.random.default_rng(0)
-        for i, vals in enumerate(data, start=1):
+        for i, (vals, c) in enumerate(zip(data, order), start=1):
             x = i + rng.uniform(-0.13, 0.13, size=len(vals))
-            ax.scatter(x, vals, s=48, color=_BAR_BLUE,
+            ax.scatter(x, vals, s=48, color=PAL_CRIT.get(c, _OI_GREY),
                        alpha=0.7, edgecolor="white", linewidth=0.6, zorder=3)
 
         ax.set_xticks(range(1, len(order) + 1))
@@ -791,6 +1112,227 @@ def plot_lag_ratio_boxplots(
 
         if save_path is not None:
             os.makedirs(os.path.dirname(save_path), exist_ok=True)
-            fig.savefig(save_path, dpi=150, bbox_inches="tight")
+            _fit_text_to_caption(fig)
+            fig.savefig(save_path, dpi=150, bbox_inches="tight",
+                        pad_inches=_SAVE_PAD_IN)
             print(f"saved lag ratio boxplots to {save_path}")
+        plt.close()
+
+
+# The raw pair-level ratios have a long right tail (max ~36 for the VAR panel)
+# driven by a handful of near-zero iterated-MSFE cases. Every raw-ratio figure
+# below hides fliers and clips the axis to the whisker range, matching the
+# convention already used in the univariate boxplots. Nothing is dropped from
+# any computed statistic — the box, whiskers, median and mean are all built
+# from the full sample; only the drawing is bounded.
+
+
+def _whisker_limits(
+    data: list[np.ndarray],
+    pad: float = 0.04,
+    pad_top: float | None = None,
+) -> tuple[float, float] | None:
+    # Tightest y-window that still shows every box's whisker caps in full.
+    # Whiskers are drawn at the _WHIS percentiles, so taking the same
+    # percentiles here reproduces the bounds the boxplot itself will draw
+    # rather than guessing a fixed window. Keep this in step with _WHIS.
+    # pad_top can be raised above pad to leave room for an in-axes legend.
+    if pad_top is None:
+        pad_top = pad
+    lo_vals, hi_vals = [], []
+    for x in data:
+        x = np.asarray(x, dtype=float)
+        x = x[np.isfinite(x)]
+        if x.size == 0:
+            continue
+        lo_q, hi_q = np.percentile(x, _WHIS)
+        lo_vals.append(lo_q)
+        hi_vals.append(hi_q)
+    if not lo_vals:
+        return None
+    lo, hi = min(lo_vals), max(hi_vals)
+    span = hi - lo
+    return lo - pad * span, hi + pad_top * span
+
+# Per-box style shared by both VAR figures: dark median line, diamond mean
+# marker, no per-point overlay. Each box here summarises thousands of raw
+# pair-level ratios (vs. n=8/16/32 group medians in the univariate figures), so
+# individual points would be an opaque smear rather than an informative overlay.
+_VAR_BOX_KW = dict(
+    patch_artist=True,
+    whis=_WHIS,
+    medianprops=dict(color=_DARK, linewidth=1.6),
+    whiskerprops=dict(color=_DARK, linewidth=1.0),
+    capprops=dict(color=_DARK, linewidth=1.0),
+    flierprops=dict(marker="o", markersize=0, alpha=0),
+    showmeans=True,
+    meanprops=dict(marker="D", markerfacecolor=_DARK, markeredgecolor="white",
+                    markeredgewidth=0.8, markersize=7, zorder=5),
+)
+
+_VAR_RC = {"font.family": "cmr10",
+           "font.weight": "normal", "axes.titleweight": "normal",
+           "axes.labelweight": "normal", "mathtext.fontset": "cm",
+           "axes.unicode_minus": False, "axes.formatter.use_mathtext": True}
+
+
+def _crit_legend_handles(order: list[str], mean_label: str = "Mean") -> list:
+    # Lag-rule swatches plus the median/mean key, in the shared PAL_CRIT colours.
+    handles = [mpatches.Patch(facecolor=PAL_CRIT.get(c, _OI_GREY), alpha=0.45,
+                              edgecolor=_DARK, linewidth=1.0,
+                              label=LABEL_CRIT.get(c, c))
+               for c in order]
+    handles.append(mlines.Line2D([], [], color=_DARK, linewidth=1.6, label="Median"))
+    handles.append(mlines.Line2D([], [], marker="D", color="none", markerfacecolor=_DARK,
+                                 markeredgecolor="white", markeredgewidth=0.8,
+                                 markersize=7, label=mean_label))
+    return handles
+
+
+def plot_var_horizon_boxplots(
+    combined_var: pd.DataFrame,
+    save_path: str | None = None,
+    ylim: tuple[float, float] | None = None,
+) -> None:
+    # Raw pairwise VAR MSFE ratios by horizon, split by lag rule: 4 lag rules x
+    # 4 horizons = 16 boxes, each over 2000 pairs x 2 targets = 4000 ratios.
+    # Same dodged-by-lag-rule construction and PAL_CRIT colours as the
+    # univariate horizon figure (plot_horizon_scatter), so the two read as a
+    # matched pair. ylim defaults to the whisker range across all boxes.
+
+    df = combined_var.copy()
+    order    = [c for c in CRIT_ORDER if c in df["criterion"].unique()]
+    horizons = sorted(df["horizon"].unique())
+
+    # Evenly spaced categorical slots for the horizons, so the four dodged boxes
+    # per horizon stay legible regardless of the unequal 3/6/12/24 spacing.
+    n_crit  = len(order)
+    box_w   = 0.16
+    offsets = (np.arange(n_crit) - (n_crit - 1) / 2) * (box_w * 1.15)
+
+    all_data = [df.loc[(df["criterion"] == c) & (df["horizon"] == h), "msfe_ratio"].values
+                for c in order for h in horizons]
+    if ylim is None:
+        ylim = _whisker_limits(all_data)
+
+    # Overall mean across all four lag rules at each horizon, matching the
+    # black dashed line in the univariate horizon figure. Computed on the full
+    # sample, so the long right tail lifts it above the per-box medians.
+    overall = df.groupby("horizon")["msfe_ratio"].mean().reindex(horizons)
+
+    with plt.rc_context(_VAR_RC):
+        fig, ax = plt.subplots(figsize=(12, 5.5))
+
+        ax.axhline(1.0, linestyle="--", color=_DARK, linewidth=1, zorder=1)
+
+        for ci, c in enumerate(order):
+            color = PAL_CRIT.get(c, _OI_GREY)
+            data, positions = [], []
+            for hi, h in enumerate(horizons):
+                data.append(df.loc[(df["criterion"] == c) & (df["horizon"] == h),
+                                   "msfe_ratio"].values)
+                positions.append(hi + offsets[ci])
+
+            bp = ax.boxplot(data, positions=positions, widths=box_w, zorder=2,
+                            **_VAR_BOX_KW)
+            for patch in bp["boxes"]:
+                patch.set_facecolor(color)
+                patch.set_alpha(0.45)
+                patch.set_edgecolor(_DARK)
+                patch.set_linewidth(1.0)
+
+        # Overall mean across all four lag rules, tracked across horizons.
+        ax.plot(range(len(horizons)), overall.values, color="black",
+                linestyle="--", linewidth=1.8, alpha=0.35, zorder=3)
+        ax.scatter(range(len(horizons)), overall.values, color="black",
+                   s=48, edgecolor="white", linewidth=0.6, zorder=4)
+
+        ax.set_xticks(range(len(horizons)))
+        ax.set_xticklabels([str(h) for h in horizons], fontsize=17)
+        ax.set_xlim(-0.6, len(horizons) - 0.4)
+        ax.set_xlabel("Horizon (months)", fontsize=17)
+        ax.set_ylabel(r"MSFE Ratio $\mathcal{R}_h$", fontsize=17)
+        ax.tick_params(axis="y", labelsize=17)
+        ax.grid(axis="y", linewidth=0.5, alpha=0.5)
+        ax.grid(axis="x", visible=False)
+        ax.set_axisbelow(True)
+        if ylim is not None:
+            ax.set_ylim(*ylim)
+
+        handles = _crit_legend_handles(order, mean_label="Mean (per box)")
+        handles.append(mlines.Line2D([], [], linestyle="none", marker="o",
+                                     markersize=9, markerfacecolor="black",
+                                     markeredgecolor="white", label="Overall mean"))
+        ax.legend(handles=handles, fontsize=14, framealpha=0.9,
+                  loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=4,
+                  frameon=True, handletextpad=0.5, columnspacing=1.4)
+
+        if save_path is not None:
+            os.makedirs(os.path.dirname(save_path), exist_ok=True)
+            _fit_text_to_caption(fig)
+            fig.savefig(save_path, dpi=150, bbox_inches="tight",
+                        pad_inches=_SAVE_PAD_IN)
+            print(f"saved VAR horizon boxplots to {save_path}")
+        plt.close()
+
+
+def plot_var_lag_boxplots(
+    combined_var: pd.DataFrame,
+    save_path: str | None = None,
+    ylim: tuple[float, float] | None = None,
+    ylabel: str = r"MSFE Ratio $\mathcal{R}_h$",
+    log_label: str = "VAR lag ratio boxplots",
+) -> None:
+    # One box per lag rule over ALL raw MSFE ratios under that rule, in the
+    # shared PAL_CRIT lag-rule colours. For the VAR panel that is 2000 pairs x
+    # 2 targets x 4 horizons = 16,000 ratios per box; the same function serves
+    # the univariate per-series table (scripts/ar_msfe_boxplot.py), which has
+    # the same criterion/msfe_ratio columns. ylim defaults to the whisker range.
+
+    df = combined_var.copy()
+    order  = [c for c in CRIT_ORDER if c in df["criterion"].unique()]
+    data   = [df.loc[df["criterion"] == c, "msfe_ratio"].values for c in order]
+    labels = [LABEL_CRIT.get(c, c) for c in order]
+
+    if ylim is None:
+        # Extra headroom on top so the in-axes legend cannot cover a whisker cap.
+        ylim = _whisker_limits(data, pad_top=0.20)
+
+    with plt.rc_context(_VAR_RC):
+        fig, ax = plt.subplots(figsize=(12, 5.5))
+
+        ax.axhline(1.0, linestyle="--", color=_DARK, linewidth=1, zorder=1)
+
+        bp = ax.boxplot(data, widths=0.55, zorder=2, **_VAR_BOX_KW)
+        for patch, c in zip(bp["boxes"], order):
+            patch.set_facecolor(PAL_CRIT.get(c, _OI_GREY))
+            patch.set_alpha(0.45)
+            patch.set_edgecolor(_DARK)
+            patch.set_linewidth(1.0)
+
+        ax.set_xticks(range(1, len(labels) + 1))
+        ax.set_xticklabels(labels, fontsize=17)
+        ax.set_xlim(0.4, len(labels) + 0.6)
+        ax.set_ylabel(ylabel, fontsize=17)
+        ax.tick_params(axis="y", labelsize=17)
+        ax.grid(axis="y", linewidth=0.5, alpha=0.5)
+        ax.grid(axis="x", visible=False)
+        ax.set_axisbelow(True)
+        if ylim is not None:
+            ax.set_ylim(*ylim)
+
+        legend_handles = [
+            mlines.Line2D([], [], color=_DARK, linewidth=1.6, label="Median"),
+            mlines.Line2D([], [], marker="D", color="none", markerfacecolor=_DARK,
+                          markeredgecolor="white", markeredgewidth=0.8, markersize=7,
+                          label="Mean"),
+        ]
+        ax.legend(handles=legend_handles, loc="upper left", fontsize=13, frameon=True)
+
+        if save_path is not None:
+            os.makedirs(os.path.dirname(save_path), exist_ok=True)
+            _fit_text_to_caption(fig)
+            fig.savefig(save_path, dpi=150, bbox_inches="tight",
+                        pad_inches=_SAVE_PAD_IN)
+            print(f"saved {log_label} to {save_path}")
         plt.close()

@@ -13,4 +13,4 @@ the faster growth in k vs [[DirectForecaster]] (two lag blocks instead of one) i
 
 `fit()`'s residual is a single column — only one equation is ever estimated, no π-target is ever built. Contrast with [[IteratedVARForecaster]]'s T×2 residual — see [[residual vector vs scalar]].
 
-**validation:** no external implementation exists to check this against. Verified via the [[h=1 identity check]] (passes at 1.8e-15) — which covers `_build_target`'s row alignment and `predict()`'s flattening, but only at horizon 1. The h>1 direct targets remain unvalidated by construction.
+**validation:** #tobeincluded — belongs in the thesis limitations, not written up anywhere. No external implementation exists to check this against. Verified via the [[h=1 identity check]] (passes at 1.8e-15) — which covers `_build_target`'s row alignment and `predict()`'s flattening, but only at horizon 1. The h>1 direct targets remain unvalidated by construction.

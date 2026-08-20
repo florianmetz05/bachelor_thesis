@@ -1,4 +1,6 @@
-#decision
+#decision #tobeincluded
+
+None of this validation work appears in `thesis.tex`. Two parts are methodological rather than merely engineering, and belong in the write-up: the `trim_for_ic` convention (MSW never specify whether the IC sample size is held fixed across candidate p, so this fills a gap in the *paper* — see [[lag order]]), and the asymmetry that the iterated VAR is externally validated while the direct VAR is not.
 
 checked [[VARForecaster]] against `statsmodels.tsa.vector_ar.var_model.VAR` (read its source, not just docs) to sanity-check the methodology.
 

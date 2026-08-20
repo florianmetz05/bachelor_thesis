@@ -1,5 +1,7 @@
 #concept
 
+#tobeincluded — one methodological point here is thesis-relevant rather than code-internal: the two VAR forecasters use *different* lag criteria, the iterated a system criterion $\log|\widehat\Sigma|$ and the direct a single-equation $\log\widehat\sigma^2$. `thesis.tex` presents one AIC/BIC formula for both methods, which does not hold in the bivariate case. The rest of this note is implementation detail and can stay out.
+
 why [[IteratedVARForecaster]]'s `fit()` residual is a T×2 matrix but [[DirectVARForecaster]]'s is a single column — and why neither affects the final scored error.
 
 **what this residual is actually FOR — it's internal machinery, never a scored quantity:**

@@ -1,4 +1,6 @@
-#note
+#note #tobeincluded
+
+Not in `thesis.tex`. The $I(2)$ point at the end is the substantive one and is nowhere in the write-up: identical one-step forecasts produce a gap of 0.5 under $I(1)$ but 3.7 under $I(2)$, because the iterated level recovery double-accumulates. That is the mechanism behind any group-level split in the results, and [[formale gestaltung]] allows worked examples in the appendix.
 
 Worked numeric examples of a 3-step-ahead forecast ($h=3$) with the [[IteratedForecaster]] and [[DirectForecaster]], for one $I(1)$ series and one $I(2)$ series. Both start from the same toy AR(1) coefficients so the only thing that differs between the two examples is the level-recovery step.
 

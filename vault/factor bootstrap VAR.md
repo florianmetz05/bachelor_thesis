@@ -1,3 +1,7 @@
+#tobeincluded
+
+`thesis.tex` §3.5 currently states the bootstrap "will be limited to the univariate models", so none of this extension is written up — including the departure noted at the bottom of [[main.py]] (all pairs enter one PCA, since the [[cross-category rule]] leaves no variable type to group on).
+
 the [[factor bootstrap]] applied to pairs. [[MSW]] only describe their bootstrap for the univariate case (Sec 2.4), so this extends their design.
 
 same four steps, three changes:

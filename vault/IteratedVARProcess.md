@@ -1,3 +1,7 @@
+#tobeincluded
+
+`thesis.tex` has the iterated/direct forecast equations for the AR case only (§3.4). The VAR analogues below — the $h$-step recursion, the level-recovery cases for $N>1$, and the direct-VAR contrast in Section 9 — have no counterpart in the thesis, which defines the VAR model but never states how a forecast is produced from it.
+
 Living note — general (non-numeric) notation for the rolling iterated-VAR forecast pipeline, written as LaTeX blocks to drop into [[expose]] once the write-up reaches the VAR section. Mirrors the univariate iterated-AR notation already there (`eq:arp`, `eq:iter`), generalized to $N$ series. Code side: [[VARForecaster]] / [[IteratedVARForecaster]] / [[build_lagged_matrix_multi]] / [[rolling_forecast]] / [[n_train]] / [[horizon]] / [[MSFE ratio]].
 
 Kept up to date as the conversation with Claude progresses — covers the full pipeline through MSFE as of 2026-08-03.

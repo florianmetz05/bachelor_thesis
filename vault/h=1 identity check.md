@@ -10,4 +10,4 @@ the only validation available for [[DirectVARForecaster]] — statsmodels has no
 
 **result (2026-08-04):** pass. `scripts/var_h1_identity_check.py` on the German Phillips pair, both target directions × 4 fixed lag orders × 226 rolling origins: worst max |direct − iterated| = 1.8e-15, MSFE ratio exactly 1.000 in all 8 combos. Both integration orders are covered incidentally — `germany_unemployment` is I(1), `germany_cpi` is I(0). Output: `results/tables/var_h1_identity_check.csv`.
 
-**for the thesis:** still worth one sentence in the limitations — the iterated VAR is validated against an external implementation, the direct VAR only internally, and only at h=1.
+**for the thesis:** #tobeincluded — no limitations section exists in `thesis.tex` yet, and neither validation is mentioned. Still worth one sentence in the limitations — the iterated VAR is validated against an external implementation, the direct VAR only internally, and only at h=1.

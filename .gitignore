@@ -36,3 +36,6 @@ pdfs/output/
 *.run.xml
 *.toc
 *.synctex.gz
+
+# Personal notes (Obsidian vault), kept local only
+vault/

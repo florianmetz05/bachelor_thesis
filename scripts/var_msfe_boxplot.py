@@ -9,7 +9,7 @@ criterion.
 Drawing delegates to src.plots.plot_var_lag_boxplots so this figure uses the
 same lag-rule palette, median/mean markers and axis convention as the figures
 in the thesis. Fliers are hidden and the axis is clipped to the whisker range:
-the raw ratios have a long right tail (max ~36, from a few near-zero iterated
+the raw ratios have a long right tail (max ~13, from a few near-zero iterated
 MSFEs) that otherwise compresses every box into a flat line. Nothing is
 dropped from any computed statistic -- box, whiskers, median and mean are all
 built from the full sample.
@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.abspath("."))
 
 import pandas as pd
 
-from src.plots import plot_var_lag_boxplots
+from src.plots import plot_var_lag_boxplots, LABEL_CRIT_VAR
 
 TABLES_DIR = "results/tables"
 PLOTS_DIR = "results/plots"
@@ -39,4 +39,5 @@ plot_var_lag_boxplots(
     combined,
     save_path=os.path.join(PLOTS_DIR, "var_msfe_boxplot.png"),
     log_label="VAR MSFE ratio boxplot",
+    labels=LABEL_CRIT_VAR,
 )

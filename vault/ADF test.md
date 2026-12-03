@@ -1,1 +1,0 @@
-tests whether a series is non stationary

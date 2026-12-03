@@ -1,1 +1,0 @@
-The "true data generating process" (DGP) is the actual, unknown stochastic mechanism that produces the real-world macroeconomic series — the true law governing how, say, German unemployment or French industrial production evolves period to period. It's not something you ever observe directly; you only observe one realised path of it.

@@ -91,6 +91,11 @@ PAL_CRIT = {
 
 LABEL_CRIT = {"aic": "AIC", "bic": "BIC", "p4": "AR(4)", "p12": "AR(12)"}
 
+# The bivariate figures label the fixed lag orders VAR(4)/VAR(12), since the model
+# they specify there is a VAR. Kept as a separate map rather than a flag so a
+# figure's labels follow from which map it is handed.
+LABEL_CRIT_VAR = {"aic": "AIC", "bic": "BIC", "p4": "VAR(4)", "p12": "VAR(12)"}
+
 CRIT_ORDER = ["aic", "bic", "p4", "p12"]
 
 # Default whisker convention in this module: the whiskers are drawn at the 10th
@@ -456,7 +461,7 @@ def plot_horizon_scatter(combined: pd.DataFrame, save_path: str | None = None) -
                    s=48, edgecolor="white", linewidth=0.6, zorder=4)
 
         ax.set_xlabel("Horizon (months)", fontsize=17)
-        ax.set_ylabel(r"Median MSFE Ratio $\widetilde{\mathcal{R}}_h$", fontsize=17)
+        ax.set_ylabel(r"Median MSFE Ratio $\widetilde{\mathcal{R}}$", fontsize=17)
         ax.set_xticks(range(len(horizons)))
         ax.set_xticklabels([str(h) for h in horizons])
         ax.set_xlim(-0.6, len(horizons) - 0.4)
@@ -914,59 +919,6 @@ def plot_lag_criterion_bars(combined: pd.DataFrame, save_path: str | None = None
     plt.close()
 
 
-# ── Standalone figure regeneration ────────────────────────────────────────────
-# `python src/plots.py` redraws every figure from the saved results tables.
-# Run main.py to recompute underlying forecasts/bootstrap results.
-if __name__ == "__main__":
-    PROCESSED_DIR = "data"
-
-    combined       = pd.read_csv("results/tables/combined_final.csv")
-    df_factor_boot = pd.read_csv("results/tables/factor_boot_pvalues.csv")
-
-    plot_msfe_heatmap(
-        combined, df_factor_boot=df_factor_boot,
-        save_path="results/plots/msfe_heatmap.png",
-    )
-    plot_horizon_scatter(combined, save_path="results/plots/msfe_horizon_scatter.png")
-    plot_individual_ratios(combined, save_path="results/plots/msfe_individual_ratios.png")
-    plot_lag_ratio_boxplots(df_factor_boot, save_path="results/plots/msfe_lag_boxplots.png")
-    plot_group_ratio_boxplots(df_factor_boot, save_path="results/plots/msfe_group_boxplots.png")
-    plot_data_ranges(PROCESSED_DIR, save_path="results/plots/data_ranges.png")
-    # CPI-only cut used as the worked example in the appendix; the full grid
-    # above is kept for reference but is no longer included in the thesis.
-    plot_data_ranges(PROCESSED_DIR, save_path="results/plots/data_ranges_cpi.png",
-                     groups=["cpi"])
-
-    # Forecast vs actual — change these to regenerate any series/horizon/criterion.
-    import joblib
-    SERIES    = "germany_cpi"
-    HORIZON   = 24
-    CRITERION = "aic"
-
-    raw_forecasts = joblib.load("results/cache/raw_forecasts.joblib")
-    raw           = joblib.load("results/cache/raw_series.joblib")
-    group_windows = joblib.load("results/cache/group_windows.joblib")
-    series_dict   = joblib.load("results/cache/series_dict.joblib")
-
-    var_type       = SERIES.split("_", 1)[1]
-    g_start, g_end = group_windows[var_type]
-    df_direct, df_iterated = raw_forecasts[CRITERION][SERIES][HORIZON]
-    integration_order = joblib.load("results/cache/integration_order.joblib")
-    plot_forecast_vs_actual(
-        series_name       = SERIES,
-        y                 = series_dict[SERIES],
-        df_direct         = df_direct,
-        df_iterated       = df_iterated,
-        horizon           = HORIZON,
-        criterion         = CRITERION,
-        integration_order = integration_order[SERIES],
-        n_train           = 120,
-        dates             = raw[SERIES].loc[g_start:g_end].index,
-        y_levels          = raw[SERIES].loc[g_start:g_end].values,
-        save_path         = f"results/plots/forecast_vs_actual_{SERIES}_h{HORIZON}.png",
-    )
-
-
 def plot_group_ratio_boxplots(
     df_factor_boot: pd.DataFrame,
     save_path: str | None = None,
@@ -1020,7 +972,7 @@ def plot_group_ratio_boxplots(
 
         ax.set_xticks(range(1, len(order) + 1))
         ax.set_xticklabels(labels, fontsize=17, rotation=90, va="top")
-        ax.set_ylabel(r"Median MSFE Ratio $\widetilde{\mathcal{R}}_h$", fontsize=17)
+        ax.set_ylabel(r"Median MSFE Ratio $\widetilde{\mathcal{R}}$", fontsize=17)
         ax.tick_params(axis="y", labelsize=17)
         ax.grid(axis="y", linewidth=0.5, alpha=0.5)
         ax.grid(axis="x", visible=False)
@@ -1094,7 +1046,7 @@ def plot_lag_ratio_boxplots(
 
         ax.set_xticks(range(1, len(order) + 1))
         ax.set_xticklabels(labels, fontsize=17, rotation=90, va="top")
-        ax.set_ylabel(r"Median MSFE Ratio $\widetilde{\mathcal{R}}_h$", fontsize=17)
+        ax.set_ylabel(r"Median MSFE Ratio $\widetilde{\mathcal{R}}$", fontsize=17)
         ax.tick_params(axis="y", labelsize=17)
         ax.grid(axis="y", linewidth=0.5, alpha=0.5)
         ax.grid(axis="x", visible=False)
@@ -1176,11 +1128,13 @@ _VAR_RC = {"font.family": "cmr10",
            "axes.unicode_minus": False, "axes.formatter.use_mathtext": True}
 
 
-def _crit_legend_handles(order: list[str], mean_label: str = "Mean") -> list:
+def _crit_legend_handles(order: list[str], mean_label: str = "Mean",
+                        labels: dict | None = None) -> list:
     # Lag-rule swatches plus the median/mean key, in the shared PAL_CRIT colours.
+    labels = LABEL_CRIT if labels is None else labels
     handles = [mpatches.Patch(facecolor=PAL_CRIT.get(c, _OI_GREY), alpha=0.45,
                               edgecolor=_DARK, linewidth=1.0,
-                              label=LABEL_CRIT.get(c, c))
+                              label=labels.get(c, c))
                for c in order]
     handles.append(mlines.Line2D([], [], color=_DARK, linewidth=1.6, label="Median"))
     handles.append(mlines.Line2D([], [], marker="D", color="none", markerfacecolor=_DARK,
@@ -1251,7 +1205,7 @@ def plot_var_horizon_boxplots(
         ax.set_xticklabels([str(h) for h in horizons], fontsize=17)
         ax.set_xlim(-0.6, len(horizons) - 0.4)
         ax.set_xlabel("Horizon (months)", fontsize=17)
-        ax.set_ylabel(r"MSFE Ratio $\mathcal{R}_h$", fontsize=17)
+        ax.set_ylabel(r"MSFE Ratio $\mathcal{R}$", fontsize=17)
         ax.tick_params(axis="y", labelsize=17)
         ax.grid(axis="y", linewidth=0.5, alpha=0.5)
         ax.grid(axis="x", visible=False)
@@ -1259,7 +1213,8 @@ def plot_var_horizon_boxplots(
         if ylim is not None:
             ax.set_ylim(*ylim)
 
-        handles = _crit_legend_handles(order, mean_label="Mean (per box)")
+        handles = _crit_legend_handles(order, mean_label="Mean (per box)",
+                                      labels=LABEL_CRIT_VAR)
         handles.append(mlines.Line2D([], [], linestyle="none", marker="o",
                                      markersize=9, markerfacecolor="black",
                                      markeredgecolor="white", label="Overall mean"))
@@ -1280,8 +1235,9 @@ def plot_var_lag_boxplots(
     combined_var: pd.DataFrame,
     save_path: str | None = None,
     ylim: tuple[float, float] | None = None,
-    ylabel: str = r"MSFE Ratio $\mathcal{R}_h$",
+    ylabel: str = r"MSFE Ratio $\mathcal{R}$",
     log_label: str = "VAR lag ratio boxplots",
+    labels: dict | None = None,
 ) -> None:
     # One box per lag rule over ALL raw MSFE ratios under that rule, in the
     # shared PAL_CRIT lag-rule colours. For the VAR panel that is 2000 pairs x
@@ -1292,7 +1248,8 @@ def plot_var_lag_boxplots(
     df = combined_var.copy()
     order  = [c for c in CRIT_ORDER if c in df["criterion"].unique()]
     data   = [df.loc[df["criterion"] == c, "msfe_ratio"].values for c in order]
-    labels = [LABEL_CRIT.get(c, c) for c in order]
+    crit_labels = LABEL_CRIT if labels is None else labels
+    labels = [crit_labels.get(c, c) for c in order]
 
     if ylim is None:
         # Extra headroom on top so the in-axes legend cannot cover a whisker cap.
@@ -1335,4 +1292,243 @@ def plot_var_lag_boxplots(
             fig.savefig(save_path, dpi=150, bbox_inches="tight",
                         pad_inches=_SAVE_PAD_IN)
             print(f"saved {log_label} to {save_path}")
+        plt.close()
+
+
+# ── Standalone figure regeneration ────────────────────────────────────────────
+# `python src/plots.py` redraws every figure from the saved results tables.
+# Run main.py to recompute underlying forecasts/bootstrap results.
+if __name__ == "__main__":
+    PROCESSED_DIR = "data"
+
+    combined       = pd.read_csv("results/tables/combined_final.csv")
+    df_factor_boot = pd.read_csv("results/tables/factor_boot_pvalues.csv")
+    combined_var   = pd.read_csv("results/tables/combined_final_var.csv")
+
+    plot_msfe_heatmap(
+        combined, df_factor_boot=df_factor_boot,
+        save_path="results/plots/msfe_heatmap.png",
+    )
+    plot_horizon_scatter(combined, save_path="results/plots/msfe_horizon_scatter.png")
+    plot_individual_ratios(combined, save_path="results/plots/msfe_individual_ratios.png")
+    plot_lag_ratio_boxplots(df_factor_boot, save_path="results/plots/msfe_lag_boxplots.png")
+    plot_group_ratio_boxplots(df_factor_boot, save_path="results/plots/msfe_group_boxplots.png")
+    plot_data_ranges(PROCESSED_DIR, save_path="results/plots/data_ranges.png")
+    # CPI-only cut used as the worked example in the appendix; the full grid
+    # above is kept for reference but is no longer included in the thesis.
+    plot_data_ranges(PROCESSED_DIR, save_path="results/plots/data_ranges_cpi.png",
+                     groups=["cpi"])
+    plot_data_availability_heatmap(
+        PROCESSED_DIR, save_path="results/plots/data_availability_heatmap.png")
+
+    # Bivariate VAR figures — same two thesis figures, drawn from the pair table.
+    plot_var_lag_boxplots(combined_var,
+                          save_path="results/plots/var_lag_boxplots.png",
+                          labels=LABEL_CRIT_VAR)
+    plot_var_horizon_boxplots(combined_var,
+                              save_path="results/plots/var_horizon_boxplots.png")
+
+    # Forecast vs actual — change these to regenerate any series/horizon/criterion.
+    import joblib
+    SERIES    = "germany_cpi"
+    HORIZON   = 24
+    CRITERION = "aic"
+
+    raw_forecasts = joblib.load("results/cache/raw_forecasts.joblib")
+    raw           = joblib.load("results/cache/raw_series.joblib")
+    group_windows = joblib.load("results/cache/group_windows.joblib")
+    series_dict   = joblib.load("results/cache/series_dict.joblib")
+
+    var_type       = SERIES.split("_", 1)[1]
+    g_start, g_end = group_windows[var_type]
+    df_direct, df_iterated = raw_forecasts[CRITERION][SERIES][HORIZON]
+    integration_order = joblib.load("results/cache/integration_order.joblib")
+    plot_forecast_vs_actual(
+        series_name       = SERIES,
+        y                 = series_dict[SERIES],
+        df_direct         = df_direct,
+        df_iterated       = df_iterated,
+        horizon           = HORIZON,
+        criterion         = CRITERION,
+        integration_order = integration_order[SERIES],
+        n_train           = 120,
+        dates             = raw[SERIES].loc[g_start:g_end].index,
+        y_levels          = raw[SERIES].loc[g_start:g_end].values,
+        save_path         = f"results/plots/forecast_vs_actual_{SERIES}_h{HORIZON}.png",
+    )
+
+
+# -- Absolute performance: the eight forecasting methods against one benchmark -
+# Every other MSFE figure in this module draws R = MSFE(direct)/MSFE(iterated),
+# a within-lag-rule comparison that says nothing about which specification
+# forecasts best overall. This figure answers that second question by putting
+# all eight methods (2 models x 4 lag rules) on one scale-free axis, following
+# the construction of MSW's Tables 3 and 6 but taking the ITERATED AIC forecast
+# as the benchmark, so the reference point is the specification MSW single out.
+# Raw MSFEs are in the squared units of their series and cannot be pooled, hence
+# the ratio to a common benchmark computed within each series and horizon.
+
+
+def _relative_msfe_points(
+    combined: pd.DataFrame,
+    bench_model: str = "iterated",
+    bench_crit: str = "aic",
+) -> pd.DataFrame:
+    # One relative MSFE per (horizon, model, lag rule), aggregated in the two
+    # stages used throughout the univariate results: median across the series of
+    # a variable group, then mean across the eight groups. Aggregating in one
+    # step would let the groups with the most countries dominate, which is the
+    # same reason plot_lag_ratio_boxplots summarises group medians rather than
+    # raw per-series ratios.
+    df = combined.copy()
+    long = df.melt(
+        id_vars=["series", "horizon", "criterion"],
+        value_vars=["msfe_iterated", "msfe_direct"],
+        var_name="model", value_name="msfe",
+    )
+    long["model"] = long["model"].str.replace("msfe_", "", regex=False)
+
+    bench = (long.loc[(long["model"] == bench_model)
+                      & (long["criterion"] == bench_crit),
+                      ["series", "horizon", "msfe"]]
+                 .rename(columns={"msfe": "bench"}))
+    long = long.merge(bench, on=["series", "horizon"], how="inner")
+    long["rel"] = long["msfe"] / long["bench"]
+
+    long["group"] = long["series"].str.split("_", n=1).str[1]
+    cell = (long.groupby(["group", "horizon", "model", "criterion"])["rel"]
+                .median().reset_index())
+    return (cell.groupby(["horizon", "model", "criterion"])["rel"]
+                .mean().reset_index())
+
+
+def _relative_msfe_points_var(
+    combined_var: pd.DataFrame,
+    bench_model: str = "iterated",
+    bench_crit: str = "aic",
+) -> pd.DataFrame:
+    # Bivariate counterpart of _relative_msfe_points. The pairs cross variable
+    # groups, so the cell structure of the univariate results has no counterpart
+    # here and the ratios are summarised in one stage: the median across the
+    # 4000 pair-targets at each horizon. The median rather than the mean, for
+    # the same right-skew reason the bivariate ratios are summarised that way
+    # throughout Section 4.2.
+    df = combined_var.copy()
+    long = df.melt(
+        id_vars=["pair", "target_index", "horizon", "criterion"],
+        value_vars=["msfe_iterated", "msfe_direct"],
+        var_name="model", value_name="msfe",
+    )
+    long["model"] = long["model"].str.replace("msfe_", "", regex=False)
+
+    bench = (long.loc[(long["model"] == bench_model)
+                      & (long["criterion"] == bench_crit),
+                      ["pair", "target_index", "horizon", "msfe"]]
+                 .rename(columns={"msfe": "bench"}))
+    long = long.merge(bench, on=["pair", "target_index", "horizon"], how="inner")
+    long["rel"] = long["msfe"] / long["bench"]
+
+    return (long.groupby(["horizon", "model", "criterion"])["rel"]
+                .median().reset_index())
+
+
+def plot_absolute_msfe_dumbbell(
+    combined: pd.DataFrame,
+    save_path: str | None = None,
+    bench_model: str = "iterated",
+    bench_crit: str = "aic",
+    design: str = "univariate",
+) -> None:
+    # One panel per horizon, one row per lag rule, two markers per row: the
+    # iterated forecast (filled) and the direct forecast (open), joined by a
+    # segment whose length is that lag rule's iterated-over-direct advantage.
+    # Lag rules keep their PAL_CRIT colour, so the encoding matches every other
+    # figure that splits by lag rule; the model is carried by marker fill alone,
+    # which adds a second dimension without spending a second colour family.
+    points = (_relative_msfe_points_var if design == "bivariate"
+              else _relative_msfe_points)
+    pts = points(combined, bench_model, bench_crit)
+
+    order    = [c for c in CRIT_ORDER if c in pts["criterion"].unique()]
+    horizons = sorted(pts["horizon"].unique())
+    ypos     = {c: i for i, c in enumerate(order)}
+
+    with plt.rc_context(_VAR_RC):
+        fig, axes = plt.subplots(
+            1, len(horizons), figsize=(13, 4.2), sharex=True, sharey=True,
+        )
+        axes = np.atleast_1d(axes)
+
+        for ax, h in zip(axes, horizons):
+            sub = pts[pts["horizon"] == h]
+            ax.axvline(1.0, linestyle="--", color=_DARK, linewidth=1, zorder=1)
+
+            for c in order:
+                row = sub[sub["criterion"] == c]
+                x_it = row.loc[row["model"] == "iterated", "rel"]
+                x_di = row.loc[row["model"] == "direct",   "rel"]
+                if x_it.empty or x_di.empty:
+                    continue
+                x_it, x_di = float(x_it.iloc[0]), float(x_di.iloc[0])
+                y = ypos[c]
+
+                ax.plot([x_it, x_di], [y, y], color=PAL_CRIT.get(c, _OI_GREY),
+                        linewidth=2.2, alpha=0.75, solid_capstyle="round",
+                        zorder=2)
+                # Iterated: filled. Drawn through seaborn so the marker sizing
+                # and the module's theme stay in step with the other figures.
+                sns.scatterplot(x=[x_it], y=[y], ax=ax, legend=False,
+                                marker="o", s=150, zorder=4,
+                                facecolor=PAL_CRIT.get(c, _OI_GREY),
+                                edgecolor="white", linewidth=0.9)
+                # Direct: open, same hue on the edge.
+                sns.scatterplot(x=[x_di], y=[y], ax=ax, legend=False,
+                                marker="o", s=150, zorder=3,
+                                facecolor="white",
+                                edgecolor=PAL_CRIT.get(c, _OI_GREY),
+                                linewidth=2.0)
+
+            ax.set_title(rf"$h={h}$", fontsize=17)
+            ax.set_ylim(len(order) - 0.5, -0.5)
+            ax.set_xlabel("")
+            ax.set_ylabel("")
+            ax.grid(axis="x", linewidth=0.5, alpha=0.5)
+            ax.grid(axis="y", visible=False)
+            ax.set_axisbelow(True)
+            ax.tick_params(axis="x", labelsize=17)
+            ax.margins(x=0.10)
+
+        axes[0].set_yticks(range(len(order)))
+        crit_labels = LABEL_CRIT_VAR if design == "bivariate" else LABEL_CRIT
+        axes[0].set_yticklabels([crit_labels.get(c, c) for c in order],
+                                fontsize=17)
+        bench_label = (f"{bench_model.capitalize()} "
+                       f"{crit_labels.get(bench_crit, bench_crit)}")
+        fig.supxlabel(f"MSFE relative to the {bench_label} forecast",
+                      fontsize=17, y=0.10)
+
+        handles = [
+            mlines.Line2D([], [], marker="o", linestyle="none", markersize=11,
+                          markerfacecolor=_DARK, markeredgecolor="white",
+                          markeredgewidth=0.9, label="Iterated"),
+            mlines.Line2D([], [], marker="o", linestyle="none", markersize=11,
+                          markerfacecolor="white", markeredgecolor=_DARK,
+                          markeredgewidth=2.0, label="Direct"),
+            mlines.Line2D([], [], linestyle="--", color=_DARK, linewidth=1,
+                          label=bench_label),
+        ]
+        # Figure-level legend below the x label: an in-axes legend would sit on
+        # top of the AR(12) and AR(4) markers in the h=24 panel, which carry the
+        # widest spread and are the ones the reader is there to see.
+        fig.legend(handles=handles, loc="lower center", ncol=3, fontsize=13,
+                   frameon=True, bbox_to_anchor=(0.5, -0.02))
+
+        fig.subplots_adjust(bottom=0.30, wspace=0.08)
+
+        if save_path is not None:
+            os.makedirs(os.path.dirname(save_path), exist_ok=True)
+            _fit_text_to_caption(fig)
+            fig.savefig(save_path, dpi=150, bbox_inches="tight",
+                        pad_inches=_SAVE_PAD_IN)
+            print(f"saved absolute MSFE dumbbell plot to {save_path}")
         plt.close()

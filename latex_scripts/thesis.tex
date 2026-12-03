@@ -11,19 +11,19 @@
 \usepackage{booktabs}
 \usepackage[style=authoryear,natbib=true,backend=biber,maxnames=99]{biblatex}
 \addbibresource{../pdfs/bib/references.bib}
-\usepackage{hyperref}
+% hidelinks: keeps links clickable but removes hyperref's default red
+% annotation borders, which are visible on screen and printed by some RIPs.
+\usepackage[hidelinks]{hyperref}
 
 % Figure and table captions one size step below the 12pt body text (\small =
 % 10.95pt here), so a caption reads as subordinate to the text it sits under.
 % Loaded after hyperref, as the caption package requires.
 \usepackage[font=small]{caption}
 
-% Leitfaden FB Wiwi: 1.5-line spacing. LaTeX's baseline skip is already 1.2x the
-% font size, so the word-processor sense of "1.5 lines" is setspace's
-% \onehalfspacing, which at 12pt sets a stretch factor of 1.24 (not 1.5).
-% Using the macro rather than the literal value so it stays correct if the font
-% size changes.
-\onehalfspacing
+% Line spacing set via setspace's \setstretch to a baselinestretch factor of
+% 1.2 (previously \onehalfspacing, a factor of 1.24, used to satisfy the
+% Leitfaden FB Wiwi's 1.5-line-spacing requirement in word-processor terms).
+\setstretch{1.2}
 
 % Last-resort stretch for paragraphs that would otherwise overflow the right
 % margin — only engages where a line cannot be broken (e.g. long inline math),
@@ -34,14 +34,22 @@
 % differences that are invisible in print; anything worse than 4000 still warns.
 \hbadness=1000
 
+% Minimum share of a page a float must fill to be given a page of its own
+% (default 0.5). The heatmap of Figure~\ref{fig:heatmap} exceeds \topfraction and
+% must take a float page; the boxplots that follow it fill 0.52 of the text block
+% and would otherwise qualify for one as well, purely by sitting behind it in the
+% float queue. Raising the threshold keeps them on a page with text. Kept below
+% \topfraction (0.7), which caps a top float on a text page.
+\renewcommand{\floatpagefraction}{0.65}
+
 % ── Title info ────────────────────────────────────────────────────────────────
 \title{%
   \vspace{2cm}
-  \LARGE Comparing Direct and Iterated Forecasts for European Macroeconomic Time Series
+  \LARGE Comparing Direct and Iterated Forecasts for European Macroeconomic Time Series\\[1em]
+  \large Bachelor Thesis
 }
 \author{%
   Florian Metz\\[1em]
-  Matriculation number: \textit{01/1371875}\\[1em]
   Supervisor: Prof.\ Dr.\ Ralf Br\"uggemann\\[0.5em]
   Department of Economics, University of Konstanz\\[4em]
 }
@@ -50,7 +58,7 @@
 % ══════════════════════════════════════════════════════════════════════════════
 \begin{document}
 
-% ── Title page (does not count toward 5 pages) ────────────────────────────────
+
 % Centered on this page only: the 4cm/2cm split elsewhere reserves room for
 % binding, but the title page has no binding edge, so both margins are set
 % equal (3cm = average of 4cm and 2cm) purely for visual centering.
@@ -58,12 +66,6 @@
 \maketitle
 \thispagestyle{empty}
 \restoregeometry
-\newpage
-
-% ── Blank page (does not count toward 5 pages) ────────────────────────────────
-% Pushes the table of contents to the third overall page.
-\thispagestyle{empty}
-\mbox{}
 \newpage
 
 % ── Table of contents (does not count toward 5 pages) ────────────────────────
@@ -82,12 +84,11 @@ Forecasts of macroeconomic variables such as inflation, unemployment, and
 interest rates are required several periods ahead: central banks set policy on
 projected inflation, firms plan hiring against expected unemployment, and
 commercial banks price loans against expected interest rates. In each case the
-relevant object is a multi-step forecast, as in a forecast that is capable of 
-estimating a macroeconomic variable in a flexible time interval.
+relevant object is a multi-step forecast which is capable of 
+predicting a macroeconomic variable at an arbitrary forecast horizon $h$.
 
 With a linear autoregressive model estimated by ordinary least squares (OLS),
-there are two ways to
-construct such a forecast. The \emph{iterated} forecast estimates a
+two ways of constructing such a forecast are considered. The \emph{iterated} forecast estimates a
 one-step-ahead autoregression once and iterates it forward $h$ times,
 substituting earlier forecasts for the unknown future values on the right-hand
 side. The \emph{direct} forecast estimates a separate model for each horizon, in
@@ -95,10 +96,10 @@ which the $h$-step-ahead value is regressed directly on currently observed data.
 Which is more accurate has not been settled theoretically.
 
 The benchmark empirical study is \textcite{MarcellinoStockWatson2006}, hereafter
-MSW, who compare iterated and direct autoregressive forecasts on 170 U.S.
+MSW, which compares iterated and direct autoregressive forecasts on 170 U.S.
 monthly macroeconomic series from 1959--2002. They find that iterated forecasts
 typically attain lower mean squared forecast errors than direct forecasts, that
-the advantage is largest when the lag order is chosen by the Akaike Information
+iteration achieves the highest accuracy when the lag order is chosen by the Akaike Information
 Criterion (AIC), and that the relative performance of the iterated forecast improves
 with the forecast horizon.
 
@@ -108,13 +109,13 @@ experiments that direct estimation can improve accuracy when the one-step model
 is both misspecified and estimated on non-stationary data. MSW's
 pro-iteration result is consistent with this, serving as the stable and well-specified case.
 
-However, the evidence to date is drawn almost entirely from U.S. data, and whether the same
-ordering holds in other economies has not been examined systematically. This paper
+However, the evidence to date is drawn almost entirely from U.S. data, and whether the findings
+transfer to other economies has not been examined systematically. This paper
 compares the forecasting accuracy of iterated and direct multi-step-ahead
 models for macroeconomic variables of European Union (EU) members.
 The EU data serves as a useful complement to MSW since the panel includes several small,
 trade-open economies whose macroeconomic series tend to be more volatile than
-those of the larger, more diversified U.S. economy. Additionally, evaluating the
+those of the U.S. economy. Additionally, evaluating the
 relative performance of forecasts on EU data offers an out-of-sample check of whether MSW's
 pro-iteration result is a general property of the forecasting methods.
 
@@ -123,7 +124,7 @@ pro-iteration result is a general property of the forecasting methods.
 \label{sec:data}
 % ══════════════════════════════════════════════════════════════════════════════
 
-All data is monthly series from the Federal Reserve Economic Data (FRED)
+All analysed series are monthly data from the Federal Reserve Economic Data (FRED)
 database \parencite{FRED}. The panel
 covers eight macroeconomic variables for up to 17 European Union countries: the
 harmonised unemployment rate (\% of the labour force), consumer-price
@@ -154,12 +155,12 @@ series on its $p$ most recent values:
   y_{t+1} = \alpha + \sum_{i=1}^{p} \phi_i \, y_{t+1-i} + \varepsilon_t .
   \label{eq:arp}
 \end{equation}
-If $p$ is large enough so that the residual $\varepsilon_t$ is serially
+If $p$ is large enough that the residual $\varepsilon_t$ is serially
 uncorrelated, the AR($p$) is correctly specified in the sense of matching the
 population best linear predictor, and the ordinary least squares (OLS) regression
 is asymptotically efficient \parencite{StockWatson2020,MarcellinoStockWatson2006}.
 
-The bivariate vector autoregressive model of order $p$, denoted VAR($p$), extends the
+The bivariate \emph{vector} autoregressive model of order $p$, denoted VAR($p$), extends the
 AR($p$) of \eqref{eq:arp} to jointly model two series by regressing each on
 lagged values of both \parencite{StockWatson2020}. Following MSW, the 
 model is constrained to use a common lag order $p$ for both series. Writing the
@@ -185,15 +186,15 @@ separate OLS regressions, one per equation
 \label{sec:stationarity}
 
 Estimation of \eqref{eq:arp} and \eqref{eq:varp} requires the underlying series to be 
-stationary: mean, variance,
-and autocovariances of the series are time-invariant. Following MSW, all series
+stationary, i.e. the mean, variance,
+and autocovariances of the series to be time-invariant. Following MSW, all series
 are transformed as needed to induce stationarity through differencing. Let $X_t$ denote the
 original series. If $X_t$ becomes stationary after $d$
 differences, it is integrated of order $d$, written $X_t \sim I(d)$, and the
 transformed series used for estimation is $y_t = \Delta^d X_t$ with $d \in
 \{0,1,2\}$ \parencite{StockWatson2020}. MSW determine the order of integration of
 each series by convention. In the analysis presented here, each series is tested
-individually with
+for stationarity individually with
 the Augmented Dickey--Fuller test \parencite{DickeyFuller1979}, and differenced
 up to two times, so that the null hypothesis of a unit root being present is
 rejected at the 5\% level.
@@ -202,13 +203,13 @@ rejected at the 5\% level.
 \subsection{Iterated and Direct Forecasting}
 \label{sec:arforecast}
 
-The objective of both considered forecasts is to forecast the level of the original series
+The objective of both considered methods is to forecast the level of the original series
  $X_{t+h}$ using information available at
 time $t$, where the model is estimated on the stationary transform, denoted $y_t =
 \Delta^d X_t$.
 
 The iterated forecast achieves this by estimating a single one-step AR($p$) model \eqref{eq:arp}
-by OLS and iterates it forward $h$ times, so that the $h$-step forecast of $y$
+by OLS and iterating it forward $h$ times, so that the $h$-step forecast of $y$
 is
 \begin{equation*}
   \widehat{y}^{\,I}_{t+h \mid t}
@@ -258,8 +259,9 @@ data-dependent orders chosen by minimising the Akaike Information Criterion
 where $\mathrm{SSR}(p)$ is the sum of squared residuals of the AR($p$)
 \eqref{eq:arp} for the iterated forecast, or of the analogous $h$-step-ahead
 regression for the direct forecast, each estimated with $p$ lags using
-data through the current forecast origin \parencite{StockWatson2020,
-MarcellinoStockWatson2006}. The lag orders which AIC and BIC choose from are 
+data through the current forecast origin of the recursive design of
+Section~\ref{sec:evaluation} \parencite{StockWatson2020,
+MarcellinoStockWatson2006}. The lag orders which AIC and BIC choose are 
 limited to $p \in \{0, 1, \dots, 12\}$. Because the estimation window expands
 recursively, $T$ is the number of observations available at that origin, so
 the AIC and BIC, and hence the selected order, are recomputed at every origin
@@ -269,7 +271,7 @@ Because a longer lag order consumes more initial observations, comparing each
 candidate on all the data available to it would penalise long lags twice: once
 through the intended parameter penalty, and once through an unintended decrease in $T$.
 Every candidate is therefore scored on a common window, fixed to the number of
-observations available to the estimation with the highest chosen lag order.
+observations available to the estimation with the highest considered lag order.
 
 Extending this design to bivariate VAR($p$) forecasts, the objective is now the estimation 
 of the level $X_{k,t+h}$ of a series $k$ within a given pair,
@@ -290,7 +292,7 @@ Section~\ref{sec:arforecast}. Both equations of the system must be iterated even
 though only one series is being forecast: by \eqref{eq:varp} the value of series
 $k$ at $t+j+1$ depends on the value of the partner series at $t+j$, which is
 itself unobserved for any $h>1$ and must therefore be forecast alongside it. Note that
-$\widehat{\Phi}_i$ is a $2\times2$ coefficient matrix, the model thus uses $2(2p+1)$
+$\widehat{\Phi}_i$ is a $2\times2$ coefficient matrix, so the model uses $2(2p+1)$
 coefficients rather than the $p+1$ in the univariate case. Only the target
 component of the resulting vector is retained as
 \begin{equation*}
@@ -344,14 +346,14 @@ the system of equations used in the iterated VAR case described in \eqref{eq:var
 since $\Phi_i$ is a $2\times2$ matrix.
 
 % ── 3.6  Bias-variance trade-off ──────────────────────────────────────────────
-\subsection{Bias--Variance Trade-off}
+\subsection{Bias-Variance Trade-off}
 
 The relative accuracy of the two methods reflects a trade-off between bias and
 estimation variance. Whether that trade-off is ambiguous depends on whether the
 one-step model \eqref{eq:arp} carries enough lags for its residual to be serially
 uncorrelated, and hence to match the population best linear predictor of the
 underlying data generating process (DGP). If this is the case, we state that
-the one-step ahead regression is correctly specified.
+the one-step-ahead regression is correctly specified.
 
 Given correct specification, the iterated AR and VAR models generally achieve a lower estimation variance compared 
 to a direct forecast, since they solely
@@ -365,7 +367,7 @@ The direct model can, however, attain a lower bias. The iterated AR obtains its 
 the fitted one-step model $h$ times over, so any discrepancy between that model and
 the best linear predictor propagates through every step of the recursion. The direct
 AR and VAR models estimate the $h$-step projection outright and are not exposed to this propagation.
-Their bias is limited to the projection error at the information set it uses. Furthermore,
+Their bias is limited to the projection error at the information set they use. Furthermore,
 the iterated 
 VAR is exposed to an additional source of bias compared to its AR counterpart, since the
 recursion advances both series. The partner's forecast error reaches the target
@@ -376,7 +378,7 @@ Which effect dominates depends on how closely the one-step model approximates th
 best linear predictor. If
 the lag order is long enough to capture the true dynamics, neither of the models exhibits a bias.
 Since the iterated models achieve a lower estimation variance, they are then generally preferred.
-If, however, the true order exceeds the $p$ lags fitted, the iterated models only
+If, however, the true order exceeds the $p$ lags fitted, the iterated models
 achieve a bias that is at best equal to that of their direct counterparts
 \parencite{Chevillon2007}.
 A misspecification thus makes the trade-off ambiguous, with the iterated forecast
@@ -398,8 +400,8 @@ given the same lag order,
 narrowing the
 efficiency advantage that favours it.
 
-\textcite{PesaranPickTimmermann2011} further address the direct model's inefficiency
-directly. To account for the serial correlation in the residuals of the direct
+\textcite{PesaranPickTimmermann2011} further address the direct model's inefficiency.
+To account for the serial correlation in the residuals of the direct
 multi-period regressions, they propose estimating the horizon-specific equations
 jointly by seemingly unrelated regression and selecting lags with a
 finite-sample-corrected AIC, and show on the same 170 U.S. series
@@ -435,7 +437,7 @@ The forecasts are then compared through the ratio $\mathcal{R} =
 \mathrm{MSFE}_{\text{D}} / \mathrm{MSFE}_{\text{I}}$, so that
 $\mathcal{R} > 1$ indicates that the iterated forecast is the more accurate and
 $\mathcal{R} < 1$ that the direct forecast is. To summarise performance, the
-median MSFE ratio $\widetilde{\mathcal{R}}_h = \operatorname{median}(\mathcal{R}^i)$
+median MSFE ratio $\widetilde{\mathcal{R}} = \operatorname{median}(\mathcal{R}^i)$
 is taken across countries for each macroeconomic variable and forecast horizon.
 
 \subsection{Factor Bootstrap and Hypothesis Testing}
@@ -443,8 +445,8 @@ is taken across countries for each macroeconomic variable and forecast horizon.
 
 A median MSFE ratio below one might reflect a genuine advantage of the direct method
 or merely sampling variation. Quantifying this requires a test statistic which
-provides a p-value for the null hypothesis that the iterated model
-systematically outperforms the direct model.
+provides a $p$-value for the null hypothesis that the iterated model
+is correctly specified and therefore systematically outperforms the direct model.
 The natural single-series test of equal predictive
 accuracy, that of \textcite{DieboldMariano1995}, is not appropriate here: the
 statistic is computed across series, and series of the same macroeconomic variable
@@ -453,27 +455,28 @@ because they respond to common shocks. Treating them as independent
 would overstate the precision of the median and make the test unreliable
 \parencite{MarcellinoStockWatson2006}.
 
-In order to compute reliable p-values for a given $\widetilde{\mathcal{R}}_h$, a bootstrap
-built on a factor model is used. The null hypothesis is
-that the iterated model is correctly specified. In this case, the bias-variance trade-off
+In order to compute reliable $p$-values for a given $\widetilde{\mathcal{R}}$, a bootstrap
+built on a factor model is used instead. The null hypothesis is
+that the iterated model is correctly specified.
+In this case, the bias-variance trade-off
 is not ambiguous: the direct model is less efficient and cannot make up for it through a lower bias.
 The alternative hypothesis is
-that the direct forecast is more accurate, which occurs when the misspecification of the iterated model
-is severe enough to make the unbiased, less efficient direct model the better choice.
+that it is not, in which case the trade-off is ambiguous and the misspecification
+of the iterated model can make the unbiased, less efficient direct model the better choice.
 Following MSW, the bootstrap evaluation will be limited to the univariate models.
 
 The bootstrap generates data which satisfies the following conditions:
 \begin{enumerate}
   \item The cross-country co-movement is reproduced
   \item The distribution of each country's residuals is reproduced, including variance, skewness, and kurtosis
-  \footnote{This condition, as described in Step 3, differs from the procedure in MSW}
   \item The underlying DGP of all series is the iterated model with its respective lag order
 \end{enumerate}
 The objective is to generate data that mimics the real data, except that the null hypothesis holds for the 
 bootstrap data by construction.
+As described in further detail in Step 3, replicating the skewness and kurtosis differs from the procedure in MSW.
 The entire evaluation of Section~\ref{sec:evaluation} is
 repeated on each bootstrap sample, and the resulting distribution of the
-cross-series median ratio $\widetilde{\mathcal{R}}_h$ serves as the null
+cross-series median ratio $\widetilde{\mathcal{R}}$ serves as the null
 distribution against which the observed median is judged. More precisely, the bootstrap
 can be described by the following steps:
 
@@ -496,7 +499,7 @@ with the forecast origin within the bootstrap.
 
 Since the estimation window $T$ differs by variable group,
 a separate factor model is estimated within each of the eight groups rather than
-pooled across all series as MSW does using the entirely balanced U.S. panel.
+pooled across all series as MSW do using the almost balanced U.S. panel.
 Moreover, because $p_i$ differs across countries, the residual vectors have different
 lengths $T_i - p_i$. They are trimmed to the length of the
 shortest $T = \min_i (T_i - p_i)$, and stacked into the $T \times N$ matrix
@@ -512,10 +515,10 @@ model is correct, the horizon does not affect the number of usable residuals $T$
     \toprule
     Variable group & $N$ & $T_i$ & $T$ & $p_i$ range \\
     \midrule
-    Unemployment          & 17 & 260 & 248 & 3--12 \\
-    Consumer confidence   & 13 & 290 & 285 & 0--5  \\
-    CPI                   & 13 & 635 & 623 & 5--12 \\
-    Retail trade          & 14 & 299 & 286 & 1--12 \\
+    Unemployment          & 17 & 261 & 248 & 3--12 \\
+    Consumer confidence   & 13 & 291 & 285 & 0--5  \\
+    CPI                   & 13 & 636 & 623 & 5--12 \\
+    Retail trade          & 14 & 300 & 286 & 1--12 \\
     Bond yield            & 13 & 314 & 305 & 1--9  \\
     Exports               & 13 & 600 & 587 & 4--12 \\
     Industrial production & 12 & 660 & 647 & 3--12 \\
@@ -525,7 +528,9 @@ model is correct, the horizon does not affect the number of usable residuals $T$
   \caption{Bootstrap dimensions by variable group under AIC lag selection.
   $N$ is the number of countries, $T_i$ the length of the stationary transform
   on the group's common window, and $T$ the number of usable residual dates
-  after trimming.}
+  after trimming. Because the order of integration differs across countries,
+  $T_i$ varies by up to two observations within a group; the table reports its
+  largest value.}
   \label{tab:groups}
 \end{table}
 
@@ -564,13 +569,13 @@ original units.
 \subsubsection*{Step 3: Resampling the Estimated Components}
 
 MSW draw their bootstrap residuals \emph{parametrically}: they treat the
-estimated loadings and error variances as the parameters of a symmetric distribution and
-simulate new factors and idiosyncratic errors from it. However, assuming a certain
+estimated loadings and error variances as the parameters of a distribution from which
+new factors and idiosyncratic errors are simulated. However, assuming a certain
 underlying distribution of the shared and country-specific shocks can never perfectly
 replicate the real behaviour of macroeconomic shocks. In contrast, \emph{resampling}
 the residuals ensures that not only the variance, but also the skew and kurtosis of the
-underlying distribution are preserved in the bootstrap data. Therefore, this method is chosen,
-also since it provides a country-specific tail shape rather than a single shared one,
+underlying distribution are preserved in the bootstrap data. Therefore, this method is chosen.
+It also provides a country-specific tail shape rather than a single shared one,
 which becomes particularly relevant for small, trade-open economies.
 
 A bootstrap replication $b = 1,\dots,B$ proceeds as follows. A single index vector
@@ -605,7 +610,7 @@ reshuffle through $\varsigma^{(b,i)}$ is drawn
 independently for every series, so no historical date links one country's
 idiosyncratic draw to another's. In other words: the resampling preserves the
 contemporaneous cross-country dependence carried by the factors and shuffles
-the remaining idiosyncratic shocks in time within each country's series.
+the remaining idiosyncratic shocks in time within each individual series.
 
 \subsubsection*{Step 4: Generating the Bootstrap Series}
 
@@ -663,27 +668,27 @@ the recursion is stable and the bootstrap data is usable.
 \subsubsection*{Step 5: Re-evaluation and Construction of the $p$-Value}
 
 The bootstrap series are then treated exactly as the actual data. For every
-country $i$ and every horizon $h$, the full POOS procedure of
+country $i$ and every horizon, the full POOS procedure of
 Section~\ref{sec:evaluation} is run on $y^{*}_{i}$, and their ratio
-$\mathcal{R}^{*(b)}_{i,h}$ is recorded. The replication's contribution to the
+$\mathcal{R}^{*(b)}_{i}$ is recorded. The replication's contribution to the
 null distribution is the cross-series median of these ratios,
 \begin{equation*}
-  \widetilde{\mathcal{R}}^{*(b)}_{h}
-  = \operatorname{median}_{i = 1,\dots,N} \mathcal{R}^{*(b)}_{i,h} ,
+  \widetilde{\mathcal{R}}^{*(b)}
+  = \operatorname{median}_{i = 1,\dots,N} \mathcal{R}^{*(b)}_{i} ,
 \end{equation*}
 which is the same functional of the bootstrap data that
-$\widetilde{\mathcal{R}}_h$ is of the actual data.
+$\widetilde{\mathcal{R}}$ is of the actual data.
 
 The $B$
-replications form the collection $\{\widetilde{\mathcal{R}}^{*(1)}_{h},\dots,
-\widetilde{\mathcal{R}}^{*(B)}_{h}\}$, which forms the bootstrap null distribution of the
-median ratio for a given horizon $h$. Following MSW, the $p$-value is the fraction of
+replications form the collection $\{\widetilde{\mathcal{R}}^{*(1)},\dots,
+\widetilde{\mathcal{R}}^{*(B)}\}$, which forms the bootstrap null distribution of the
+median ratio for a given horizon and lag order. Following MSW, the $p$-value is the fraction of
 that distribution lying below the observed median,
 \begin{equation}
-  \widehat{p}_h
+  \widehat{p}
   = \frac{1}{B} \sum_{b=1}^{B}
     \mathbf{1}\!\left\{
-      \widetilde{\mathcal{R}}^{*(b)}_{h} < \widetilde{\mathcal{R}}_{h}
+      \widetilde{\mathcal{R}}^{*(b)} < \widetilde{\mathcal{R}}
     \right\},
   \label{eq:pvalue}
 \end{equation}
@@ -699,7 +704,7 @@ not that the direct model is superior.
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=1\textwidth]{../results/plots/msfe_heatmap.png}
-  \caption{Median MSFE ratio $\widetilde{\mathcal{R}}_h$ of the direct relative to
+  \caption{Median MSFE ratio $\widetilde{\mathcal{R}}$ of the direct relative to
   the iterated AR forecast, by variable group, lag rule and horizon, with the
   bootstrap $p$-value in parentheses. Red cells mark rejections of the null that
   the iterated model is correctly specified at the 5\% level.}
@@ -710,90 +715,102 @@ not that the direct model is superior.
 
 \subsubsection{Overall Relative Performance}
 
-Figure~\ref{fig:heatmap} reports, for every combination of variable group, lag
-rule and horizon, the cross-country median MSFE ratio
-$\widetilde{\mathcal{R}}_h$ of the direct AR to the iterated AR forecast, with the
-bootstrap $p$-value of \eqref{eq:pvalue} in parentheses.
+Figure~\ref{fig:heatmap} reports the cross-country median MSFE ratios 
+$\widetilde{\mathcal{R}}$, with bootstrap $p$-value of \eqref{eq:pvalue} in parentheses, computed from $B = 1000$
+replications.
 Values above one indicate that
 the iterated forecast is the more accurate. Red cells mark rejections of the
 null that the iterated model is correctly specified at the 5\% level under the
-factor-model bootstrap. Note that a $\widetilde{\mathcal{R}}_h>1$ can still
+factor-model bootstrap. Note that a $\widetilde{\mathcal{R}}>1$ can still
 result in a rejection of the null hypothesis: in those cases, the iterated model was more accurate,
  but would have outperformed the direct model by a larger
 margin under the null. We reject
-the null hypothesis in 34 out of 128 cases (26.6\%). Moreover, in 89 out of 128 cases (69.5\%), 
-$\widetilde{\mathcal{R}}_h$ exceeds $1$. $\widetilde{\mathcal{R}}_h$ has a mean of $1.011$ 
-and a standard deviation of
-$0.0264$, so while the iterated forecast is more accurate on average,
-the differences remain small in practical terms.
+the null hypothesis in 33 out of 128 cases (25.8\%). Moreover, in 88 out of 128 cases (68.8\%),
+$\widetilde{\mathcal{R}}$ exceeds $1$. $\widetilde{\mathcal{R}}$ has a mean of $1.010$
+and a standard deviation of $0.0288$; pooling across all $1712$ individual
+MSFE ratios $\mathcal{R}$, the median is $1.007$, so while
+the iterated forecast is more accurate on average, the differences remain
+small in practical terms.
+
+Unless the pooled ratios are reported explicitly, the comparisons of the
+univariate results and Figures~\ref{fig:heatmap}--\ref{fig:horizon_scatter} use
+the $128$ median values $\widetilde{\mathcal{R}}$ rather than the $1712$
+individual ratios. This ensures that each variable group is
+weighted equally despite the differing number of countries included in each.
 
 \subsubsection{Relative Performance by Variable Group}
 
 Figure~\ref{fig:group_boxplots} shows the dispersion of
-$\widetilde{\mathcal{R}}_h$ across all variable groups.
+$\widetilde{\mathcal{R}}$ across all variable groups.
 Most notably, the iterated forecast proves to be particularly superior in the prediction of
-CPI Inflation (YoY \%) and Unemployment, with an improvement of over 8\% in several cases.
-Bond yields are the most persistent series in the panel, which leaves a
-moving-average component in the transform that a finite autoregression can only
-approximate. The iterated forecast is therefore misspecified whenever the
-selected lag order is too small to capture that structure, and the more robust direct
-forecast often achieves higher accuracy. All other variable groups reflect the
-general result of the iterated forecast having a slight edge in most cases.
+CPI Inflation (YoY \%) and Unemployment, achieving improvements of over 5\% in many cases.
+Bond yields are the exception. The direct forecast is the more accurate in $11$ of  
+$16$ cases, and the group's mean $\widetilde{\mathcal{R}}$ of $0.996$ is the
+lowest of the eight. Bond yields are also the most persistent series in the panel, which
+leaves a moving-average component in the transform that a finite autoregression can only
+approximate \parencite{Proietti2011}. The iterated forecast is therefore misspecified whenever the selected lag
+order is too small to capture that structure, which favours the more robust direct
+forecast. All other variable groups reflect the general result of the iterated forecast
+having a slight edge in most cases.
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=1\textwidth]{../results/plots/msfe_group_boxplots.png}
-  \caption{Distribution of the 16 median MSFE ratios $\widetilde{\mathcal{R}}_h$
-  of each variable group, ascending in the mean of $\widetilde{\mathcal{R}}_h$.
+  \caption{Distribution of the 16 median MSFE ratios $\widetilde{\mathcal{R}}$
+  of each variable group, ascending in the mean of $\widetilde{\mathcal{R}}$.
   The horizontal line marks the median and the diamond the mean of each group.
   The whiskers span the 10th to the 90th percentile.}
   \label{fig:group_boxplots}
 \end{figure}
 
-\newpage
-
 \subsubsection{Relative Performance by Lag Order}
+\label{sec:lag_order}
 
-Figure~\ref{fig:lag_boxplots} illustrates that the advantage of the iterated model is 
-the largest when the lag order is chosen by the AIC, which reproduces the result from MSW.
-When the lag order is restricted to $4$, the two models are essentially equal in predictive 
-power: $\widetilde{\mathcal{R}}_h$ has a mean of $1.003$ for all AR(4) predictions.
-With 12 lags and with BIC, we again observe the iterated model to be around $1\%$ more
+Figure~\ref{fig:lag_boxplots} illustrates that the improvement of the iterated model is
+the largest when the lag order is fixed at $12$, where $\widetilde{\mathcal{R}}$ has a
+mean of $1.014$, slightly above the AIC at $1.012$. This does not imply that choosing $p=12$ 
+results in the highest accuracy, but rather that the discrepancy between iterated and direct is the largest
+with this lag order.
+The lead of $p=12$, however, rests solely on the $24$-month horizon and only holds when the ratio is computed as 
+the mean of the medians $\widetilde{\mathcal{R}}$ displayed in Figure~\ref{fig:heatmap}. Pooling the $1712$ individual ratios reverses the ordering to $1.009$ for
+the AIC against $1.006$ for $p=12$.
+
+When the lag order is restricted to $4$, the two models are essentially equal in predictive
+power: $\widetilde{\mathcal{R}}$ has a mean of $1.003$ for all AR(4) predictions.
+With BIC, we observe the iterated model to be around $1\%$ more
 accurate on average.
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=1\textwidth]{../results/plots/msfe_lag_boxplots.png}
-  \caption{Distribution of the 32 median MSFE ratios $\widetilde{\mathcal{R}}_h$
+  \caption{Distribution of the 32 median MSFE ratios $\widetilde{\mathcal{R}}$
   of each lag rule. The horizontal line marks the median and the diamond the
   mean of each lag rule. The whiskers span the 10th to the 90th percentile.}
   \label{fig:lag_boxplots}
 \end{figure}
 
-
-
 \subsubsection{Relative Performance by Horizon}
 
 Figure~\ref{fig:horizon_scatter} shows the median MSFE ratio at each horizon.
-In MSW, the iterated forecast's relative advantage rises steadily with horizon 
+In MSW, the iterated forecast's relative advantage rises steadily with horizon
 for all lag rules, with the clearest gains at the longest horizons. This pattern
-was not replicated here: the jump from $h=6$ to $h=12$ shows a decrease in the average of 
-$\widetilde{\mathcal{R}}_h$, and 
-the improvement from $h=12$ to $h=24$ is not substantial.
-While the large improvements of the iterated model at $h=24$ were not reproduced,
-the rejections of the null in Figure~\ref{fig:heatmap} decrease among the longer horizons, from $11/32$ at
-$h=6$ to $10/32$ at $h=12$ and $7/32$ at $h=24$.
+was only partly replicated here: while the highest $\widetilde{\mathcal{R}}$ is recorded at
+the longest horizon ($1.018$ at $h=24$), there is a slight decrease in $\widetilde{\mathcal{R}}$
+from $h=6$ to $h=12$, which does not align with the monotonic increase observed in MSW.
+Nevertheless, the rejections of the null in Figure~\ref{fig:heatmap} peak at $h=6$ with
+$11/32$ and fall thereafter, to $10/32$ at $h=12$ and $6/32$ at $h=24$.
+
+While $p=12$ achieves the highest mean $\widetilde{\mathcal{R}}$ overall as described in
+Section~\ref{sec:lag_order}, this individually only holds at $h=24$.
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=1\textwidth]{../results/plots/msfe_horizon_scatter.png}
   \caption{Distribution across the 8 variable groups of the cross-country
-  median MSFE ratio $\widetilde{\mathcal{R}}_h$, by horizon and lag rule. The
+  median MSFE ratio $\widetilde{\mathcal{R}}$, by horizon and lag rule. The
   whiskers span the 10th to the 90th percentile.}
   \label{fig:horizon_scatter}
 \end{figure}
-
-\newpage
 
 \subsection{Bivariate Forecasts}
 
@@ -802,29 +819,39 @@ $h=6$ to $10/32$ at $h=12$ and $7/32$ at $h=24$.
 The bivariate comparison evaluates $2000$ randomly drawn pairs, each of them
 forecast twice, once with each of its two series as the target, at all four
 horizons and under all four lag rules. This yields $64000$ MSFE ratios
-$\mathcal{R}$ of the direct to the iterated VAR forecast. Following MSW, the
+$\mathcal{R}$ of the direct to the iterated VAR forecast. Following MSW, two series of the same
+variable group are never paired; the $2000$ distinct pairs are drawn uniformly
+from the $5000$ remaining admissible combinations, covering $40\%$ of them.%
+\footnote{Let $N_g$ be the number of countries in variable group $g$. All pairs of the $107$
+series except those within a variable group are admitted. Coincidentally, 
+$\binom{107}{2} - \sum_{g=1}^{8}\binom{N_g}{2} = 5671 - 671 = 5000$.}
+Following MSW, the
 factor bootstrap of Section~\ref{sec:bootstrap} is not applied to the bivariate
 design, so these ratios are reported without $p$-values.
 
 The general result of the univariate section carries over. The iterated
 forecast is the more accurate in the majority of cases, and the margin remains
-small: the median ratio is $1.017$ and $\mathcal{R}$ exceeds one in $63.3\%$ of
+small: the median ratio is $1.017$ and $\mathcal{R}$ exceeds one in $63.2\%$ of
 all $64000$ cases. Unlike in the univariate ratios, however, the bivariate
-distribution is strongly right-skewed, ranging from $0.007$ to $36.54$. Its
-mean of $1.043$ therefore overstates the typical advantage of the iterated
-forecast. The median is used as the primary summary throughout this section for
-that reason, and the two figures below suppress observations beyond the whiskers. 
-No observations are excluded from any reported statistic.
+distribution is strongly right-skewed, ranging from $0.007$ to $13.41$. Since a
+ratio is bounded below by zero but unbounded above, and the individual ratios are
+far more dispersed than the univariate medians, the mean of $1.043$ overstates
+the typical advantage of the iterated forecast; the median is therefore reported.
+The univariate and bivariate results are not computed analogously,
+since the bivariate statistics are computed directly from the $64000$ individual ratios
+rather than from averages over median values.
+The two figures below suppress observations beyond the whiskers, but
+no observations are excluded from any reported statistic.
 
 \subsubsection{Relative Performance by Lag Order}
 
 Figure~\ref{fig:var_lag_boxplots} shows the distribution of $\mathcal{R}$ under
-each of the four lag rules. Unlike in MSW, the AIC is no longer the best performing lag order 
-for the iterated model. It results in a median $\mathcal{R}$ of $1.021$, while $p=12$
-attains $1.028$.
-The shorter lag orders of $p=4$ and the one computed by BIC produce
-medians of $1.014$ and $1.007$ respectively, further confirming that an insufficient lag
-order results in reduced accuracy of the iterated model.
+each of the four lag rules. AIC lag selection results in a median $\mathcal{R}$ of $1.022$, while $p=12$
+attains $1.028$, showing that $p=12$ allows the iterated model to
+outperform the direct model by the largest margin, as in the univariate case.
+The shorter lag orders, $p=4$ and those selected by BIC, produce
+medians of $1.014$ and $1.006$, respectively, further confirming that an insufficient lag
+order results in reduced relative accuracy of the iterated model.
 
 \begin{figure}[htbp]
   \centering
@@ -843,18 +870,18 @@ rule. In contrast to the univariate results of
 Figure~\ref{fig:horizon_scatter}, the bivariate comparison does reproduce MSW's 
 finding with respect to the relative accuracy across horizons: the median ratio 
 rises monotonically from $1.011$ at $h=3$ to
-$1.016$, $1.023$, and $1.034$ at $h=6$, $h=12$, and $h=24$, with the mean following
+$1.016$, $1.023$, and $1.033$ at $h=6$, $h=12$, and $h=24$, with the mean following
 the same ordering. This holds despite the additional source of bias identified
 in Section~\ref{sec:theory}, namely that the iterated VAR must advance the
 partner series alongside the target and so accumulates the partner's forecast
 error at every step of the recursion.
 
 The growth in the typical margin is accompanied by a rapid widening of the
-distribution. The interquartile range increases from $0.043$ at $h=3$ to
-$0.212$ at $h=24$, while the share of cases in which the iterated forecast is
-the more accurate falls slightly, from $65.9\%$ to $60.8\%$. At long horizons
+distribution. The interquartile range increases from $0.042$ at $h=3$ to
+$0.211$ at $h=24$, while the share of cases in which the iterated forecast is
+the more accurate falls slightly, from $65.5\%$ to $60.5\%$. At long horizons
 the iterated forecast therefore wins by a larger margin, but not more often, since 
-both sides of the trade-off sharpen with $h$. The
+both sides of the bias-variance trade-off sharpen with $h$. The
 direct forecast loses efficiency as its targets overlap across more origins, 
 while a misspecified one-step model propagates
 its discrepancy through more steps of the recursion.
@@ -864,52 +891,78 @@ its discrepancy through more steps of the recursion.
   \includegraphics[width=1\textwidth]{../results/plots/var_horizon_boxplots.png}
   \caption{Distribution of the MSFE ratios $\mathcal{R}$ of the direct relative
   to the iterated VAR forecast, by horizon and lag rule. The horizontal line
-  marks the median and the diamond the mean of each box; the black line tracks
+  marks the median and the diamond the mean of each box; the dashed black line tracks
   the overall mean across all lag rules at each horizon. The whiskers span the
   10th to the 90th percentile; observations beyond them are not drawn.}
   \label{fig:var_horizon_boxplots}
 \end{figure}
 
-\newpage
+\subsection{Absolute Performance}
+\label{sec:absolute}
+
+All statistics reported so far compare the direct and the iterated forecast within a
+given lag rule. A large $\widetilde{\mathcal{R}}$, however, does not imply that the iterated 
+model performed specifically well under this specification in absolute terms. Which of the $8$ possible specifications is 
+the most accurate is a different question, which is examined in 
+Appendix~\ref{sec:appendix_absolute}. The crucial finding is that the superiority of the 
+iterated AIC forecast reported by MSW does not transfer to either design. In the
+univariate comparison the iterated AIC, BIC and $p=4$ forecasts differ by only $0.6\%$,
+with the iterated BIC being the most accurate; in the bivariate comparison the iterated BIC lies
+below the iterated AIC at every horizon, by $1.3\%$ on average. $p=12$ is the least
+accurate rule for both models throughout.
 
 \section{Conclusion}
 
 \subsection{Summary}
 
-Across the European series, iterated forecasts are generally more accurate
-than direct forecasts in both the univariate and bivariate comparisons. However, their
-advantage is small and varies with the variable, lag specification,
-and forecast horizon. The main empirical finding of
-\textcite{MarcellinoStockWatson2006} therefore extends to this European panel.
+This paper compares iterated and direct multi-step forecasts across $107$ EU
+macroeconomic series, extending the design of \textcite{MarcellinoStockWatson2006} (MSW)
+from the U.S. panel to a European one that includes several smaller, more
+volatile, trade-open economies. Across these series, iterated forecasts are
+generally more accurate than direct forecasts. The main empirical finding of
+MSW therefore extends to this European panel. Their preference for AIC lag
+selection, however, does not: the iterated BIC forecast attains the lower mean squared
+forecast error in both designs, as reported in Section~\ref{sec:absolute}.
+In the univariate
+comparison, the iterated forecast is more accurate in $68.8\%$ of cases, with a
+median $\mathcal{R}$ of $1.007$ pooled across all series, horizons, and lag
+rules. In the bivariate comparison, the iterated forecast is superior in $63.2\%$ of
+cases, with a median ratio of $1.017$. Like in MSW, the advantage is small and varies with the
+variable, lag specification, and forecast horizon.
 
-These findings support iteration as a practical default when the one-step
+The group of bond yields is a clear exception to the overall superiority of iteration, as it is the only
+variable group for which the direct forecast is notably more
+accurate, with a mean $\widetilde{\mathcal{R}}$ of $0.996$.
+When predicting inflation and unemployment, on the other hand, 
+the iterated model achieved improvements exceeding $5\%$ in many cases, 
+and reached a mean $\widetilde{\mathcal{R}}$ of $1.021$ and $1.030$ respectively.
+
+In summary, the presented findings support iteration as a practical default when the one-step
 model is correctly specified, while direct forecasts remain a viable
-alternative when persistent dynamics induce misspecification. Since
-the observed differences are generally modest, lag
-selection appears at least as important as the choice between direct and
-iterated forecasting itself.
+alternative when persistent dynamics induce misspecification. Since the
+observed differences are generally modest, lag selection appears at least as
+important as the choice between direct and iterated forecasting itself.
 
 \subsection{Relation to Existing Literature}
+\label{sec:literature}
 
 The variation across specifications is consistent with the theoretical results of
 \textcite{Bhansali1996}, \textcite{Bhansali1997}, and \textcite{Ing2003}.
-Iteration performs most strongly when lag selection allows the one-step model
-to capture the true dynamics through sufficient lags, while direct forecasts
+Iteration's advantage over direct estimation is largest when lag selection allows
+the one-step model to capture the true dynamics through sufficient lags, while direct forecasts
 become more competitive under shorter lag specifications. This demonstrates that
 some gains from direct estimation reflect misspecification of the one-step
 model rather than an inherent advantage of horizon-specific estimation.
 
-Bond yields provide the clearest empirical exception to the overall advantage of 
-iteration, as they are the variable group for which direct forecasts perform best 
-on average. In the finite-sample settings analysed by \textcite{ChevillonHendry2005}, 
+In the finite-sample settings analysed by \textcite{ChevillonHendry2005}, 
 misspecification is necessary but not sufficient for direct estimation to improve 
 forecast accuracy; gains from direct estimation typically arise when dynamic 
 misspecification is accompanied by non-stationarity.
-The bond yield series might represent such a case, even when non-stationarity
+The bond yield series forecasted here might represent such a case, even when non-stationarity
 is tested at the $5\%$ level. However, the present analysis does not establish whether
 the mechanism identified by \textcite{ChevillonHendry2005} causes the observed result.
 
-The main discrepancy between the findings of this analysis and the established literature
+A discrepancy between the findings of this analysis and the established literature
 is the relative performance with respect to the forecast horizon. Consistent
 with \textcite{Ing2003} and the empirical findings of
 \textcite{MarcellinoStockWatson2006}, the typical advantage of the iterated VAR
@@ -965,9 +1018,12 @@ different sample periods, whereas most series in their U.S. panel share a common
 time span. Differences in forecast performance across groups may therefore 
 reflect not only differences in the dynamics of the variables but also the 
 economic conditions and structural changes covered by their respective evaluation 
-windows. As previously discussed, \textcite{McCrackenMcGillicuddy2019}
+windows. As discussed in Section~\ref{sec:literature}, \textcite{McCrackenMcGillicuddy2019}
 demonstrate that the ranking can be
 sample-dependent, making this a considerable limitation of the analysis.
+Possible changes in the variance of the series within these windows are likewise not
+evaluated, whereas MSW estimate separate factor models before and after the decline in
+U.S. macroeconomic volatility.
 The trimming to a common window per macroeconomic variable for all countries 
 still ensures a common evaluation period for each variable group.
 
@@ -975,16 +1031,14 @@ still ensures a common evaluation period for each variable group.
 \newpage
 % ══════════════════════════════════════════════════════════════════════════════
 % References (do not count toward 5 pages)
-\printbibliography
+\printbibliography[heading=bibintoc]
 % ══════════════════════════════════════════════════════════════════════════════
 
 % ── Appendix (does not count toward 5 pages) ─────────────────────────────────
 \newpage
 \appendix
-\section{Appendix}
+\section{Data Availability}
 \label{sec:appendix}
-
-\subsection*{Data Availability}
 
 \begin{figure}[htbp]
   \centering
@@ -1048,5 +1102,65 @@ series being cut to a single common period.
   countries retained after excluding series with short history or insufficient frequency.}
   \label{tab:windows}
 \end{table}
+
+\newpage
+
+\section{Absolute Performance}
+\label{sec:appendix_absolute}
+
+The MSFE ratio $\mathcal{R}$ used throughout Section~\ref{sec:results} compares the
+direct and the iterated forecast \emph{within} a lag rule. It therefore ranks the two
+models against each other, but says nothing about which of the eight
+specifications forecasts most accurately. Figure~\ref{fig:absolute_dumbbell} answers
+that second question.
+
+Raw mean squared forecast errors are expressed in the squared units of their series
+and cannot be pooled across variable groups. Following the construction of MSW, 
+each method's MSFE is therefore divided by the MSFE of one common
+benchmark within the same series and horizon. The benchmark used here is the iterated
+AIC forecast, the specification MSW report as the most accurate in their panel, which
+consequently sits at $1.000$ in every panel of the figure. The resulting scale-free
+ratios are aggregated in the two stages used for $\widetilde{\mathcal{R}}$ in
+Section~\ref{sec:results}: the median across the series of a variable group, then the
+mean across the eight groups.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=1\textwidth]{../results/plots/msfe_absolute_dumbbell.png}
+  \caption{Absolute performance of the eight forecasting methods, by horizon. Each
+  row is one lag rule in its colour from Figure~\ref{fig:lag_boxplots}; the filled
+  marker is the iterated and the open marker the direct forecast, joined by a segment
+  whose length is that lag rule's separation between the two models. The dashed line
+  marks the iterated AIC benchmark. Note that the segment is proportional to, but not
+  equal to, $\mathcal{R}$, since the aggregation across series precedes the division.}
+  \label{fig:absolute_dumbbell}
+\end{figure}
+
+The resulting ranking does not carry MSW's preference for AIC lag selection into this
+panel. Their iterated AIC forecast attains the lowest mean squared forecast error of
+all eight specifications at every horizon; here it ranks fourth on average, and the
+lowest error belongs to the iterated BIC forecast, the only specification below the
+benchmark at all four horizons. The preference for iteration
+itself is unaffected, with the direct model being superior in just $2$ out of $16$ cases. The figure further 
+sharpens the distinction drawn in
+Section~\ref{sec:lag_order}, as $p=12$ is the least accurate lag rule for both models:
+its high $\widetilde{\mathcal{R}}$ reflects a lag order that degrades the direct
+forecast more than the iterated one, not an accurate iterated forecast.
+
+Figure~\ref{fig:var_absolute_dumbbell} repeats the evaluation for the bivariate forecasts,
+where the ratios are summarised as the median across the $4000$ pair-targets at each
+horizon. The same
+ranking appears: the iterated BIC forecast lies below the benchmark at every
+horizon and $1.3\%$ below it on average.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=1\textwidth]{../results/plots/var_absolute_dumbbell.png}
+  \caption{Absolute performance of the eight bivariate forecasting methods, by horizon.
+  Markers, colours and benchmark are as in Figure~\ref{fig:absolute_dumbbell}; the lag
+  rules are labelled as in the bivariate figures of Section~\ref{sec:results}.}
+  \label{fig:var_absolute_dumbbell}
+\end{figure}
+
 
 \end{document}
